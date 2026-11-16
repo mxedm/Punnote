@@ -37,3 +37,59 @@ yarn-error.log*
 # To prevent accidentally comitting our backups
 *????-??-??--Punnote Backup*
 ios/App/App.xcodeproj/project.pbxproj
+
+# --- Safety net additions ---
+
+# OS / editor junk (any depth)
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+
+# Env files and secrets (any depth); keep example templates
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.cer
+*.mobileprovision
+*.jks
+*.keystore
+key.properties
+keystore.properties
+google-services.json
+GoogleService-Info.plist
+*.secret
+secrets.*
+credentials*.json
+service-account*.json
+
+# Build output / archives
+*.apk
+*.aab
+*.ipa
+*.xcarchive
+*.zip
+*.tgz
+
+# Native build dirs and local config
+/android/local.properties
+/android/.gradle/
+/android/app/build/
+/ios/App/Pods/
+/ios/App/build/
+xcuserdata/
+DerivedData/
+
+# Cypress artifacts
+/cypress/videos/
+/cypress/screenshots/
+
+# Logs / caches
+*.log
+.vite/
+.cache/
