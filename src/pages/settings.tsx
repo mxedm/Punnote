@@ -1,24 +1,21 @@
-import { 
-          IonContent, IonHeader, IonPage, IonTitle, 
-          IonToolbar, IonButton, IonAlert } from '@ionic/react';
-import './settings.css';
+import { IonContent, IonPage, IonAlert, useIonViewWillEnter } from '@ionic/react';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import DatabaseService from './DatabaseService';
 import { ParsedBackup, parseBackup } from './backup';
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef } from 'react';
+import { ListHead } from '../components/ui';
+import { plural } from '../format';
 import { saveAs } from 'file-saver';
 import { Share } from '@capacitor/share';
+import { Capacitor } from '@capacitor/core';
 
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Unknown error.';
 
-const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
-
 const describe = (bits: number, setlists: number, shows: number) =>
-  `${count(bits, 'bit')}, ${count(setlists, 'setlist')} and ${count(shows, 'show')}`;
+  `${plural(bits, 'bit')}, ${plural(setlists, 'setlist')} and ${plural(shows, 'show')}`;
 
 const Settings: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
   const [restoreStatus, setRestoreStatus] = useState<string | null>(null);
   const [pendingRestore, setPendingRestore] = useState<ParsedBackup | null>(null);
   const [restoreDone, setRestoreDone] = useState(false);
@@ -35,9 +32,9 @@ const Settings: React.FC = () => {
     setShowCount(shows.length);
   };
 
-  useEffect(() => {
+  useIonViewWillEnter(() => {
     fetchCounts();
-  }, []);
+  });
 
   const downloadBackup = async () => {
     const csv = await DatabaseService.exportDataToCSV();
@@ -45,7 +42,7 @@ const Settings: React.FC = () => {
     const formattedDate = currentDate.toISOString().split('T')[0]; // Formats to 'YYYY-MM-DD'
     const fileName = `${formattedDate}--Punnote Backup.csv`;
   
-    if (window.Capacitor && window.Capacitor.isNative) {
+    if (Capacitor.isNativePlatform()) {
       // Native device
       try {
         const result = await Filesystem.writeFile({
@@ -77,8 +74,9 @@ const Settings: React.FC = () => {
   
 
   // Reads and checks the file first. Nothing is replaced until the person confirms.
-  const handleRestore = async () => {
-    const file = fileInputRef.current?.files?.[0];
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = ''; // so the same file can be picked again
     if (!file) return;
     try {
       const parsed = parseBackup(await file.text());
@@ -100,66 +98,24 @@ const Settings: React.FC = () => {
     }
   };
 
-  const triggerFileInput = () => {
-    fileInputRef.current?.click();
-  };
-
-  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (file) {
-      setSelectedFileName(file.name);
-      setRestoreStatus(null);
-    }
-  };
-
   return (
     <IonPage>
-      <IonHeader>
-        <IonToolbar>
-          <IonTitle>Settings</IonTitle>
-        </IonToolbar>
-      </IonHeader>
-      <IonContent className='' fullscreen>
-        <div className='container settingsScreen'>
-          <h2>Backup and Restore</h2>
-            <p>Export your data to a CSV file. Do this regularly.</p>
-              <IonButton 
-                onClick={downloadBackup} 
-                className='settingsButtons'
-                >
-                  Backup Data
-              </IonButton>
-            <p>Restore your data from a CSV file.</p>
-          <div className='rowContainer'>
-            <IonButton 
-              onClick={triggerFileInput} 
-              className='settingsButtons'
-            >
-              {selectedFileName || 'Select File'}
-            </IonButton>
-            {/* This hidden input is required for the input to work correctly */}
-            <input
-              type='file'
-              ref={fileInputRef}
-              className='hidden'
-              onChange={handleFileChange}
-              accept='.csv,text/csv,text/comma-separated-values' // Android goes by type, not extension
-              style={{ display: 'none' }} // Ensure the input is not visible
-            />
-
-
-            <IonButton 
-              onClick={handleRestore} 
-              className='settingsButtons'
-              color='warning'
-              disabled={!selectedFileName} 
-            >
-              Restore Data
-            </IonButton>
-          </div>
-          <div className='statusLine'>
-            {restoreStatus && <p>{restoreStatus}</p>} 
-          </div>
+      <ListHead title='Settings' />
+      <IonContent>
+        <div className='page settings'>
+          <h2>Backup</h2>
+          <p>Your jokes live only on this device. Save a backup file regularly, and keep it somewhere else.</p>
+          <button className='big' onClick={downloadBackup}>Save a backup</button>
+          <p>Loading a backup replaces what's here. You'll be asked first.</p>
+          <button className='quiet' onClick={() => fileInputRef.current?.click()}>Load a backup</button>
+          <input
+            type='file'
+            ref={fileInputRef}
+            onChange={handleFileChange}
+            accept='.csv,text/csv,text/comma-separated-values' // Android goes by type, not extension
+            style={{ display: 'none' }}
+          />
+          {restoreStatus && <p className='status' role='status'>{restoreStatus}</p>}
           <IonAlert
             isOpen={pendingRestore !== null && !restoreDone}
             onDidDismiss={() => setPendingRestore(null)}
@@ -182,16 +138,18 @@ const Settings: React.FC = () => {
             message='Your backup has been loaded.'
             buttons={[{ text: 'OK', handler: () => window.location.reload() }]}
           />
-          <h3>Basic Stats</h3>          
-            <p>Number of Setlists: {setlistCount}</p>
-            <p>Number of Bits: {bitCount}</p>
-            <p>Number of Shows: {showCount}</p>
-          <h3>About</h3>
-            <p>Punnote is an app. Duh. Use it for any performance. IDC. Do what you want.</p>
-            <p>If you want, find ways to support development at <a href='http://punnote.queercoded.com'>punnote.queercoded.com</a>. The program is open source, too! Find it on Github.</p>
-          <h3>Credits</h3>
-            <p>Code by Eris Maurer & Jen Durbent, 2023.</p>
-            <p className='creditList'>Punnote icon by <a href='https://linktr.ee/doomsdayllc'>DoomsdayLLC</a>.</p>
+          <h2>So far</h2>
+          <dl className='stats'>
+            <div><dt>Bits</dt><dd>{bitCount}</dd></div>
+            <div><dt>Setlists</dt><dd>{setlistCount}</dd></div>
+            <div><dt>Shows</dt><dd>{showCount}</dd></div>
+          </dl>
+          <h2>About</h2>
+          <p>Punnote is an app. Duh. Use it for any performance. IDC. Do what you want.</p>
+          <p>If you want, find ways to support development at <a href='http://punnote.queercoded.com'>punnote.queercoded.com</a>. The program is open source, too! Find it on Github.</p>
+          <h2>Credits</h2>
+          <p>Code by Eris Maurer & Jen Durbent, 2023.</p>
+          <p>Punnote icon by <a href='https://linktr.ee/doomsdayllc'>DoomsdayLLC</a>.</p>
         </div>
       </IonContent>
     </IonPage>

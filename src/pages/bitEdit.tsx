@@ -1,239 +1,99 @@
-import React, { useEffect, useState, useRef } from 'react';
-import { useParams, useHistory } from 'react-router-dom';
-import {
-          IonContent, IonHeader, IonIcon, IonPage, IonTitle,
-          IonToolbar, IonButton, IonSegmentButton, IonSegment,
-          IonLabel, IonModal, IonText
-} from '@ionic/react';
-import { starOutline, star } from 'ionicons/icons';
-import './bitEdit.css';
-import './standard.css';
+import React, { useEffect, useState } from 'react';
+import { IonContent, IonPage } from '@ionic/react';
+import { useParams } from 'react-router-dom';
 import DatabaseService, { Bit } from './DatabaseService';
-import { useAutosave, SaveStatus } from './useAutosave';
+import { useAutosave } from './useAutosave';
+import { ConfirmDelete, EditHead, GrowingText, historyLine, Menu, StarPicker, useBack } from '../components/ui';
 
-const bitEdit: React.FC = () => {
+const editable = ({ title, content, notes, length, rating, archive }: Bit) =>
+  ({ title, content, notes, length, rating, archive });
+
+const BitEdit: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const [bit, setBit] = useState<Bit | null>(null);
-  const [title, setTitle] = useState('');
-  const [content, setContent] = useState('');
-  const [notes, setNotes] = useState('');
-  const [length, setLength] = useState(0);
-  const [rating, setRating] = useState(0);
-  const [archive, setArchive] = useState(false);
-  const [modified, setModified] = useState('');
-  const [created, setCreated] = useState('');
-  const [revision, setRevision] = useState(0)
-  const [infoModal, setInfoModal] = useState(false);
-  const history = useHistory();
+  const [values, setValues] = useState<ReturnType<typeof editable> | null>(null);
+  const [menu, setMenu] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const back = useBack('/bitList');
 
-  const titleRef = useRef<HTMLTextAreaElement>(null);
-  const contentRef = useRef<HTMLTextAreaElement>(null);
-  const notesRef = useRef<HTMLTextAreaElement>(null);
+  const { saveError, markLoaded } = useAutosave(values, async changed => {
+    if (bit && changed) await DatabaseService.editBit({ ...bit, ...changed });
+  });
 
   useEffect(() => {
-  }, [bit]);
-
-  useEffect(() => {
-    const fetchBit = async () => {
-      const fetchedBits = await DatabaseService.getBits();
-      const fetchedBit = fetchedBits.find(bit => bit.id === Number(id));
-      if (fetchedBit) {
-        const { title, content, notes, length, rating, archive } = fetchedBit;
-        markLoaded({ title, content, notes, length, rating, archive });
-        setBit(fetchedBit);
-        setTitle(fetchedBit.title);
-        setContent(fetchedBit.content); 
-        setNotes(fetchedBit.notes);     
-        setLength(fetchedBit.length);   
-        setRating(fetchedBit.rating);   
-        setArchive(fetchedBit.archive); 
-        setCreated(fetchedBit.created);
-        setModified(fetchedBit.modified);
-        setRevision(fetchedBit.revision);
-      }
-    };
-    fetchBit(); 
+    DatabaseService.getBit(Number(id)).then(found => {
+      if (!found) return;
+      markLoaded(editable(found));
+      setBit(found);
+      setValues(editable(found));
+    });
   }, [id]);
 
-  useEffect(() => {
-    if (titleRef.current) {
-      titleRef.current.rows = calculateRowsBasedOnContentLength(titleRef, 1); 
-    }
-    if (contentRef.current) {
-      contentRef.current.rows = calculateRowsBasedOnContentLength(contentRef, 4);
-    }
-    if (notesRef.current) {
-      notesRef.current.rows = calculateRowsBasedOnContentLength(notesRef, 1); 
-    }
-  }, [title, content, notes]); 
+  const change = (part: Partial<NonNullable<typeof values>>) => setValues(old => old && { ...old, ...part });
 
-  const { saveState, markLoaded } = useAutosave(
-    { title, content, notes, length, rating, archive },
-    async values => {
-      if (bit) await DatabaseService.editBit({ ...bit, ...values });
-    }
-  );
-
-  const renderRating = () => {
-    let stars: JSX.Element[] = [];
-    for (let i = 1; i <= 5; i++) {
-      stars.push(
-        <IonIcon
-          className='goldenStar'
-          key={i}
-          icon={i <= rating ? star : starOutline}
-          onClick={() => setRating(i)}
-        />
-      );
-    }
-    return stars;
+  const remove = async () => {
+    await DatabaseService.removeBit(Number(id));
+    back();
   };
 
-  const calculateCharsPerLine = (element) => {
-    if (!element) return 80; // Provide a default value
-  
-    const style = window.getComputedStyle(element);
-    const fontSize = parseFloat(style.fontSize);
-    const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
-    const availableWidth = element.offsetWidth - padding;
-    const charWidth = fontSize * 0.55; // Estimate the width of one character
-    const charsPerLine = Math.floor(availableWidth / charWidth);
-    return charsPerLine;
-  };
-  
-  // Then, use this function within calculateRowsBasedOnContentLength
-  const calculateRowsBasedOnContentLength = (textareaRef, minRows = 4) => {
-    if (textareaRef.current) {
-      const charsPerLine = calculateCharsPerLine(textareaRef.current);
-      const textLength = textareaRef.current.value.length;
-      const numberOfLines = Math.ceil(textLength / charsPerLine);
-      return Math.max(numberOfLines, minRows); // Add one extra row for padding
-    }
-    return minRows; // Default if the textarea isn't rendered yet
-  };
+  const minutes = Math.floor((values?.length ?? 0) / 60);
+  const seconds = (values?.length ?? 0) % 60;
+  const setLength = (min: number, sec: number) => change({ length: Math.max(0, Math.round(min * 60 + sec) || 0) });
 
   return (
     <IonPage>
-      <IonHeader>
-        <IonToolbar>
-          <IonTitle>Bit Edit</IonTitle>
-        </IonToolbar>
-      </IonHeader>
-      <IonContent fullscreen>
-      <div className='editWindow'>
-      {bit && (
-          <>
-            <div>
-              <div className='inputWrapper'>
-                <div className='customItem'>
-                <label className='inputLabel'>Title</label>
-                  <textarea
-                    ref={titleRef}
-                    aria-label='Title'
-                    className='inputTextarea'
-                    value={title !== null ? title : ''}
-                    onChange={e => setTitle(e.target.value)}
-                    style={{ resize: 'none' }} // Prevent manual resizing
-                    rows={titleRef.current ? calculateRowsBasedOnContentLength(titleRef, 1) : 1}
-                    />
+      <EditHead title={values?.archive ? 'Bit, archived' : 'Bit'} backTo='/bitList' saveError={saveError} onMore={() => setMenu(true)} />
+      <IonContent>
+        {bit && values && (
+          <div className='page'>
+            <GrowingText className='titleInput' aria-label='Title' placeholder='Title' value={values.title} onChange={e => change({ title: e.target.value })} />
+            <label className='field'>
+              <span>The bit</span>
+              <GrowingText placeholder='Write it here' style={{ minHeight: '7.5em' }} value={values.content} onChange={e => change({ content: e.target.value })} />
+            </label>
+            <label className='field'>
+              <span>Notes, shown in Play</span>
+              <GrowingText placeholder='Act-outs, tags, reminders' value={values.notes} onChange={e => change({ notes: e.target.value })} />
+            </label>
+            <div className='pair'>
+              <div className='field' role='group' aria-label='Length'>
+                <span>Length</span>
+                <div className='lengthInputs'>
+                  <input type='number' inputMode='numeric' min='0' aria-label='Minutes' value={String(minutes)} onFocus={e => e.target.select()} onChange={e => setLength(Number(e.target.value), seconds)} />
+                  min
+                  <input type='number' inputMode='numeric' min='0' aria-label='Seconds' value={String(seconds)} onFocus={e => e.target.select()} onChange={e => setLength(minutes, Number(e.target.value))} />
+                  sec
                 </div>
               </div>
-              <div className='inputWrapper'>
-                <div className='customItem'>
-                  <label className='inputLabel'>Content</label>
-                  <textarea
-                    ref={contentRef}
-                    aria-label='Content'
-                    className='inputTextarea'
-                    value={content !== null ? content : ''}
-                    onChange={e => setContent(e.target.value)}
-                    rows={contentRef.current ? calculateRowsBasedOnContentLength(contentRef, 4) : 4}
-                    />
-                </div>
+              <div className='field'>
+                <span>Rating</span>
+                <StarPicker rating={values.rating} onChange={rating => change({ rating })} />
               </div>
-              <div className='inputWrapper'>
-                <div className='customItem'>
-                  <label className='inputLabel'>Notes</label>
-                  <textarea
-                    ref={notesRef}
-                    aria-label='Bit Notes'
-                    className='inputTextarea'
-                    value={notes !== null ? notes : ''}
-                    onChange={e => setNotes(e.target.value)}
-                    style={{ resize: 'none' }} // Prevent manual resizing
-                    rows={notesRef.current ? calculateRowsBasedOnContentLength(notesRef, 1) : 1}
-                  />
-                </div>
-              </div>
-              <div className='flexParent'>
-                <div className='inputWrapper halfWidth'>
-                  <div className='customItem'>
-                    <label className='inputLabel'>Length (seconds)</label>
-                    <input
-                      aria-label='Length'
-                      className='inputText'
-                      type='number'
-                      value={length}
-                      onChange={e => setLength(Number(e.target.value))}
-                    />
-                  </div>
-                </div>
-                <div className='inputWrapper halfWidth'>
-                  <div className='customItem'>
-                    <label className='inputLabel'>
-                      Rating
-                    </label>
-                    <div className='inputText'>{renderRating()}</div>
-                  </div>
-                </div>
-              </div>
-              <div className='buttonContainer'>
-                <IonButton shape='round' onClick={() => {
-                  setInfoModal(true);
-                }}>info</IonButton>
-                <IonButton shape='round' color='warning' className='hidden' onClick={() => history.push('/bitList')}>Close</IonButton>
-              </div>
-              <SaveStatus state={saveState} />
-              <IonModal isOpen={infoModal} 
-                className=''>
-              <div className='inputWrapper'>
-                <div className='customItem'>
-                  <IonText>
-                  <h2>Bit Info</h2>
-                    <p className='infoTextModal'>Created: {created.toLocaleString()}</p>
-                    <p className='infoTextModal'>Modified: {modified.toLocaleString()}</p>
-                    <p className='infoTextModal'>Edits: {revision}</p>
-                  <h2>Archive?</h2>
-                    <p className='infoTextModal'>This is a toggle for the archive function. 
-                      This will remove the item from the main list but will not delete it. Archived
-                      items are always available by toggling the switch at the top of the respective
-                      list screen(s).
-                    </p>
-                    <IonSegment
-                      value={archive ? 'archived' : 'not-archived'}
-                      onIonChange={(e) => setArchive(e.detail.value === 'archived')}
-                    >
-                      <IonSegmentButton value='archived'>
-                        <IonLabel>Archived</IonLabel>
-                      </IonSegmentButton>
-                      <IonSegmentButton value='not-archived'>
-                        <IonLabel>Not Archived</IonLabel>
-                      </IonSegmentButton>
-                    </IonSegment>
-                  </IonText>
-                </div>
-              </div>
-              <IonButton shape='round' onClick={() => {
-                  setInfoModal(false);
-              }}>close</IonButton>
-            </IonModal>
             </div>
-          </>
+          </div>
         )}
-        </div>
       </IonContent>
+      {bit && values && (
+        <Menu
+          isOpen={menu}
+          onClose={() => setMenu(false)}
+          header={values.title || 'Untitled'}
+          detail={historyLine(bit)}
+          items={[
+            { text: values.archive ? 'Move back to the main list' : 'Archive, hide from the main list', onPick: () => change({ archive: !values.archive }) },
+            { text: 'Delete', danger: true, onPick: () => setDeleting(true) },
+          ]}
+        />
+      )}
+      <ConfirmDelete
+        isOpen={deleting}
+        onClose={() => setDeleting(false)}
+        noun='bit'
+        message='It will also be removed from any setlists. This cannot be undone.'
+        onDelete={remove}
+      />
     </IonPage>
   );
 };
 
-export default bitEdit;
+export default BitEdit;

@@ -1,214 +1,79 @@
-import {  IonContent, IonHeader, IonPage, IonTitle, IonList, 
-          IonToolbar, IonButton, IonToast, IonCard, IonCardHeader, 
-          IonCardTitle, IonCardContent, IonAlert, IonIcon,
-          IonInput, IonItem } from '@ionic/react';
-import React, { useEffect, useState } from 'react';
-import DatabaseService, { Setlist } from './DatabaseService';
-import { debounce } from 'lodash';
-import { useHistory, useLocation } from 'react-router-dom';
-import './setlistList.css';
-import './standard.css';
-import { timeOutline, filterCircleOutline } from 'ionicons/icons';
+import React, { useState } from 'react';
+import { IonContent, IonPage, useIonViewWillEnter } from '@ionic/react';
+import { useHistory } from 'react-router-dom';
+import DatabaseService, { Bit, Setlist, SetlistItem } from './DatabaseService';
+import { ListHead, ListTools } from '../components/ui';
+import { clock, plural } from '../format';
 
-const setlistList: React.FC = () => {
-
-  const [setlists, setSetlists] = useState<Setlist[]>([]);
-  const [setlistTitle, setSetlistTitle] = useState('');
-  const [toastMessage, setToastMessage] = useState(''); 
-  const [showDeleteAlert, setShowDeleteAlert] = useState(false);
-  const [setlistToDelete, setSetlistToDelete] = useState<number | null>(null);
-  const [showToast, setShowToast] = useState(false); 
-  const [isLoading, setIsLoading] = useState(false);
-  const [isAddingSetlist, setIsAddingSetlist] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [sortAscending, setSortAscending] = useState(true);
+const SetlistList: React.FC = () => {
+  const [setlists, setSetlists] = useState<Setlist[] | null>(null);
+  const [items, setItems] = useState<SetlistItem[]>([]);
+  const [bits, setBits] = useState<Bit[]>([]);
+  const [search, setSearch] = useState('');
+  const [ascending, setAscending] = useState(true);
   const history = useHistory();
-  const location = useLocation();
 
-  useEffect(() => {
-    const fetchSetlists = async () => {
-      const fetchedSetlists = await DatabaseService.getSetlists();
-      setSetlists(fetchedSetlists);
-    };
-    fetchSetlists();
-  }, [location.pathname]);
-
-  const debouncedSetSearchTerm = debounce((value: string) => setSearchTerm(value), 300);
-
-  const sortSetlists = () => {
-    setSortAscending(!sortAscending);
-    const sortedSetlists = [...setlists].sort((a, b) => {
-      if (sortAscending) {
-        return a.title.localeCompare(b.title);
-      } else {
-        return b.title.localeCompare(a.title);
-      }
-    });
-    setSetlists(sortedSetlists);
-  };
-
-  const filteredSetlists = setlists.filter(setlist => {
-    return setlist.title.toLowerCase().includes(searchTerm.toLowerCase());
+  useIonViewWillEnter(() => {
+    DatabaseService.getSetlists().then(setSetlists);
+    DatabaseService.getSetlistItems().then(setItems);
+    DatabaseService.getBits().then(setBits);
   });
-
-  const sortedSetlists = filteredSetlists.sort((a, b) => {
-    if (sortAscending) {
-      return a.title.localeCompare(b.title);
-    } else {
-      return b.title.localeCompare(a.title);
-    }
-  });
-
-  const deleteSetlist = (id: number) => {
-    setSetlistToDelete(id);
-    setShowDeleteAlert(true);
-  };
-
-  const handleDeleteSetlist = async () => {
-    if (setlistToDelete !== null) {
-      await DatabaseService.removeSetlist(setlistToDelete);
-      setSetlists(prevSetlists => prevSetlists.filter(setlist => setlist.id !== setlistToDelete));
-    }
-    setShowDeleteAlert(false);
-  };
-
-  const handleAddSetlist = (title: string) => {
-    if (isAddingSetlist) return;
-    setIsAddingSetlist(true); 
-    if (title.length === 0) {
-      setToastMessage('Please enter a setlist title');
-      setShowToast(true); 
-      setIsAddingSetlist(false); 
-      return;
-    } else {
-      setIsLoading(true);
-      addSetlist(title).then(() => {
-        setIsLoading(false); 
-        setIsAddingSetlist(false); 
-      });
-    }
-  };
 
   const addSetlist = async (title: string) => {
-    const newSetlist: Partial<Setlist> = {
-      id: Date.now(),
-      title: title,
-      archive: false,
-    };
-    await DatabaseService.addSetlist(newSetlist as Setlist);
-    setSetlists(prevSetlists => [newSetlist as Setlist, ...prevSetlists]); 
-    setSetlistTitle('');
+    const setlist = { id: Date.now(), title, archive: false };
+    await DatabaseService.addSetlist(setlist as Setlist);
+    history.push(`/setlistEdit/${setlist.id}`);
   };
 
-  const editSetlist = (id: number) => {
-    history.push(`/SetlistEdit/${id}`);
-  };
+  const term = search.trim().toLowerCase();
+  const shown = (setlists ?? [])
+    .filter(setlist => setlist.title.toLowerCase().includes(term))
+    .sort((a, b) => a.title.localeCompare(b.title) * (ascending ? 1 : -1));
+
+  const bitsIn = (setlist: Setlist) => items
+    .filter(item => item.setlistID === setlist.id && !item.isPlaintext)
+    .sort((a, b) => a.order - b.order)
+    .flatMap(item => bits.find(bit => bit.id === item.bitID) ?? []);
 
   return (
     <IonPage>
-      <IonHeader>
-        <IonToolbar>
-          <IonTitle className='titleText'>Setlists</IonTitle>
-        </IonToolbar>
-      </IonHeader>
-      <IonContent fullscreen>
-        <div className='inputRow'>
-          <div className='inputWrapper'>
-            <div className='customItem inlineTextInput'>
-              <label className='inputLabel'>Setlist Name</label>
-              <input
-                aria-label='Setlist Name'
-                className='inputText inputTextListing'
-                placeholder='Enter Setlist Name Here'
-                value={setlistTitle}
-                onChange={e => setSetlistTitle(e.target.value)}
-              />
-            </div>
-          </div>
-          <IonButton
-            type='submit'
-            className='addButton inlineButton'
-            disabled={isLoading || setlistTitle.trim() === ''} 
-            onClick={() => handleAddSetlist(setlistTitle)}
-          >
-            {isLoading ? <IonIcon icon={ timeOutline } /> : 'add'} 
-          </IonButton>
-        </div>
-        <IonItem className='searchBox'>
-          <IonInput
-            type='text'
-            placeholder='Search...'
-            value={searchTerm}
-            onIonInput={e => debouncedSetSearchTerm((e.target as unknown as HTMLInputElement).value)} 
-          />
-          Sort: 
-          <IonItem>
-            <IonIcon 
-              className='sortIcon'
-              style={{ transform: sortAscending ? 'none' : 'rotate(180deg)' }}
-              icon={filterCircleOutline}
-              onClick={sortSetlists}></IonIcon>
-          </IonItem>
-        </IonItem>
-        <IonList class='mainList'>
-          {sortedSetlists.map(setlist => (
-            <IonCard key={setlist.id}>
-              <IonCardHeader>
-                <IonCardTitle>
-                  {setlist.title}
-                </IonCardTitle>
-              </IonCardHeader>
-              <IonCardContent>
-              <div className='rowContainer cardContainer'>
-                <IonButton 
-                  className=''
-                  color='primary'
-                  slot='end'
-                  onClick={() => editSetlist(setlist.id)}
-                >
-                  edit
-                </IonButton>
-                <IonButton 
-                  className=''
-                  color='danger'
-                  onClick={() => deleteSetlist(setlist.id)} 
-                  >
-                  delete 
-                </IonButton>
-                </div>
-              </IonCardContent>
-            </IonCard>
-          ))}
-        </IonList>
-        <IonAlert
-            isOpen={showDeleteAlert}
-            onDidDismiss={() => setShowDeleteAlert(false)}
-            header={'Confirm Delete'}
-            message={'Are you sure you want to delete this setlist?'}
-            buttons={[
-              {
-                text: 'cancel',
-                role: 'cancel',
-                cssClass: 'secondary',
-                handler: () => {
-                  setShowDeleteAlert(false);
-                }
-              },
-              {
-                text: 'Yes, Delete',
-                handler: handleDeleteSetlist
-              }
+      <ListHead title='Setlists' noun='Setlist' onAdd={addSetlist} />
+      <IonContent>
+        <div className='page'>
+          <ListTools
+            search={search}
+            onSearch={setSearch}
+            placeholder={`Search ${plural(setlists?.length ?? 0, 'setlist')}`}
+            items={[
+              { text: 'Title, A to Z', selected: ascending, onPick: () => setAscending(true) },
+              { text: 'Title, Z to A', selected: !ascending, onPick: () => setAscending(false) },
             ]}
           />
-        <IonToast
-          isOpen={showToast}
-          onDidDismiss={() => setShowToast(false)}
-          message={toastMessage}
-          duration={2000}
-        />
+          <ul className='rows'>
+            {shown.map(setlist => {
+              const own = bitsIn(setlist);
+              return (
+                <li key={setlist.id}>
+                  <button className='row' onClick={() => history.push(`/setlistEdit/${setlist.id}`)}>
+                    <span className='rowLine'>
+                      <span className='name'>{setlist.title || 'Untitled'}</span>
+                      <span className='time'>{clock(own.reduce((sum, bit) => sum + bit.length, 0))}</span>
+                    </span>
+                    <span className='rowLine'>
+                      <span className='preview'>{own.map(bit => bit.title).join(', ') || 'No bits yet'}</span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {setlists && shown.length === 0 && (
+            <p className='empty'>{term ? `Nothing matches “${search.trim()}”.` : 'No setlists yet. Add one with the yellow button, then fill it with bits.'}</p>
+          )}
+        </div>
       </IonContent>
     </IonPage>
   );
 };
 
-export default setlistList;
+export default SetlistList;

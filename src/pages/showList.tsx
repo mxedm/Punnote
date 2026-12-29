@@ -1,224 +1,152 @@
-import {  IonContent, IonHeader, IonPage, IonTitle,
-  IonList, IonToolbar, IonButton, IonToast, IonButtons, 
-  IonToggle, IonCard, IonCardContent, IonCardHeader, 
-  IonCardTitle, IonAlert, IonIcon, IonItem, IonInput } from '@ionic/react';
-import React, { useEffect, useState } from 'react';
-import DatabaseService, { Show } from './DatabaseService';
+import React, { useState } from 'react';
+import { IonContent, IonIcon, IonPage, useIonViewWillEnter } from '@ionic/react';
+import { play } from 'ionicons/icons';
 import { useHistory } from 'react-router-dom';
-import { debounce } from 'lodash';
-import './showList.css';
-import './standard.css';
-import { filterCircleOutline, timeOutline } from 'ionicons/icons';
+import DatabaseService, { Bit, Setlist, SetlistItem, Show } from './DatabaseService';
+import { ListHead, ListTools, Stars } from '../components/ui';
+import { clock, plural, readDate, timeOfDay } from '../format';
 
-const showList: React.FC = () => {
-  const [shows, setShows] = useState<Show[]>([]);;
-  const [showTitle, setShowTitle] = useState('');
-  const [showToDelete, setShowToDelete] = useState<number | null>(null); 
-  const [showArchived, setShowArchived] = useState(false);
-  const [toastMessage, setToastMessage] = useState(''); 
-  const [isAddingShow, setIsAddingShow] = useState(false);
-  const [showToast, setShowToast] = useState(false); 
-  const [isLoading, setIsLoading] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
+type Sort = 'date' | 'az' | 'za';
+
+const when = (show: Show) => readDate(show.showdate)?.getTime() ?? null;
+
+// A show stays "next" for a few hours after it starts, so Play is still there when you go on late.
+const STILL_ON = 6 * 60 * 60 * 1000;
+
+const ShowList: React.FC = () => {
+  const [shows, setShows] = useState<Show[] | null>(null);
+  const [setlists, setSetlists] = useState<Setlist[]>([]);
+  const [items, setItems] = useState<SetlistItem[]>([]);
+  const [bits, setBits] = useState<Bit[]>([]);
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<Sort>('date');
+  const [withArchived, setWithArchived] = useState(false);
   const history = useHistory();
-  const [sortAscending, setSortAscending] = useState(true);
-  const debouncedSetSearchTerm = debounce((value: React.SetStateAction<string>) => setSearchTerm(value), 300); 
-  const now = new Date();
-  const showDateToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 19, 0, 0); 
 
-  useEffect(() => {
-    const fetchShows = async () => {
-      const fetchedShows = await DatabaseService.getShows();
-      setShows(fetchedShows);
-    };
-    fetchShows();
-  }, [location.pathname]);
-
-  const filteredShows = shows.filter(show => {
-    return (
-      (show.title && show.title.toLowerCase().includes(searchTerm.toLowerCase())) &&
-      (showArchived ? true : !show.archive)
-    );
+  useIonViewWillEnter(() => {
+    DatabaseService.getShows().then(setShows);
+    DatabaseService.getSetlists().then(setSetlists);
+    DatabaseService.getSetlistItems().then(setItems);
+    DatabaseService.getBits().then(setBits);
   });
 
-  const sortShows = () => {
-    const currentSortOrder = sortAscending; 
-    setSortAscending(!currentSortOrder); 
-    const sortedShows = [...filteredShows].sort((a, b) => {
-      if (currentSortOrder) {
-        return a.title.localeCompare(b.title);
-      } else {
-        return b.title.localeCompare(a.title);
-      }
-    });
-    setShows(sortedShows);
-  };
-
-  const deleteShow = async (id: number) => {
-    await DatabaseService.removeShow(id);
-    setShows(bits => shows.filter(show => show.id !== id));
-    setShowToDelete(null);
-  };
-
-  const handleAddShow = (title: string) => {
-    if (isAddingShow) return;
-    setIsAddingShow(true); 
-    if (title.length === 0) {
-      setToastMessage('Please enter a show title');
-      setShowToast(true); 
-      setIsAddingShow(false);
-      return;
-    } else {
-      setIsLoading(true); 
-      addShow(title).then(() => { 
-        setIsLoading(false); 
-        setIsAddingShow(false); 
-      });
-    }
-  };
-
   const addShow = async (title: string) => {
-    const newShow: Partial<Show> = {
-      id: Date.now(),
-      title: title,
-      venue: '',
-      notes: '',
-      showdate: showDateToday,
-      setlength: 0,
-      compensation: 0,
-      mediaurl: '',
-      type: '',
-      setlistID: 0,
-      rating: 0, 
-      archive: false,
+    const tonight = new Date();
+    tonight.setHours(19, 0, 0, 0);
+    const show = {
+      id: Date.now(), title, venue: '', notes: '', showdate: tonight, setlength: 0, compensation: 0,
+      mediaurl: '', type: '', setlistID: 0, rating: 0, archive: false,
     };
-    await DatabaseService.addShow(newShow as Show);
-    setShows(prevShows => [newShow as Show, ...prevShows]); 
-    // setShows(prevShows => [...prevShows, newShow as Show]);
-    setShowTitle('');
-  };  
+    await DatabaseService.addShow(show as unknown as Show);
+    history.push(`/showEdit/${show.id}`);
+  };
 
-  const editShow = (id: number) => {
-    history.push(`/showEdit/${id}`);
+  const open = (show: Show) => history.push(`/showEdit/${show.id}`);
+
+  const all = (shows ?? []).filter(show => withArchived || !show.archive);
+  const term = search.trim().toLowerCase();
+  const shown = all.filter(show => [show.title, show.venue].some(text => text.toLowerCase().includes(term)));
+
+  const cutoff = Date.now() - STILL_ON;
+  const upcoming = shown
+    .filter(show => (when(show) ?? 0) >= cutoff)
+    .sort((a, b) => when(a)! - when(b)!);
+  const past = shown
+    .filter(show => when(show) !== null && when(show)! < cutoff)
+    .sort((a, b) => when(b)! - when(a)!);
+  const undated = shown.filter(show => when(show) === null);
+  const next = term ? undefined : upcoming.find(show => !show.archive);
+
+  const row = (show: Show) => {
+    const date = readDate(show.showdate);
+    const thisYear = date?.getFullYear() === new Date().getFullYear();
+    return (
+      <li key={show.id}>
+        <button className='showRow' onClick={() => open(show)}>
+          <span className='day'>
+            {date ? date.getDate() : '–'}
+            {date && <small>{date.toLocaleDateString([], thisYear ? { month: 'short' } : { month: 'short', year: 'numeric' })}</small>}
+          </span>
+          <span>
+            <span className='showName'>{show.title || 'Untitled'}</span>
+            <span className='where'>{[show.venue, date && timeOfDay(date), show.archive && 'Archived'].filter(Boolean).join(', ')}</span>
+          </span>
+          <Stars rating={show.rating} />
+        </button>
+      </li>
+    );
+  };
+
+  const group = (title: string, list: Show[], className = '') => list.length > 0 && (
+    <section className={className}>
+      <h2 className='group'>{title}</h2>
+      <ul className='rows'>{list.map(row)}</ul>
+    </section>
+  );
+
+  const hero = (show: Show) => {
+    const date = readDate(show.showdate)!;
+    const setlist = setlists.find(({ id }) => id === show.setlistID);
+    const length = items
+      .filter(item => setlist && item.setlistID === setlist.id)
+      .reduce((sum, item) => sum + (bits.find(bit => bit.id === item.bitID)?.length ?? 0), 0);
+    return (
+      <section className='hero' aria-label='Next show'>
+        <button className='heroOpen' onClick={() => open(show)}>
+          <span className='heroWhen'>
+            {date.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}, {timeOfDay(date)}
+          </span>
+          <span className='heroTitle'>{show.title || 'Untitled'}</span>
+          <span className='heroVenue'>{show.venue}</span>
+        </button>
+        {setlist ? (
+          <button className='heroPlay' onClick={() => history.push(`/setlistPlay/${setlist.id}`)}>
+            <IonIcon icon={play} aria-hidden='true' />
+            <span>Play {setlist.title}</span>
+            <span>{clock(length)}</span>
+          </button>
+        ) : (
+          <button className='heroPlay' onClick={() => open(show)}><span>Choose a setlist</span></button>
+        )}
+      </section>
+    );
   };
 
   return (
     <IonPage>
-      <IonHeader>
-        <IonToolbar>
-          <IonTitle className='titleText'>Shows</IonTitle>
-          <IonButtons slot='end' className='toggleArchiveButton'>
-            <span className='archiveLabel'>Archived</span>
-            <IonToggle 
-              checked={showArchived} 
-              onIonChange={e => setShowArchived(e.detail.checked)} 
-            />
-          </IonButtons>
-        </IonToolbar>
-      </IonHeader>
-      <IonContent fullscreen>
-        <div className='inputRow'>
-          <div className='inputWrapper '>
-            <div className='customItem inlineTextInput'>
-              <label className='inputLabel'>Show Name</label>
-              <input
-                aria-label='Show Name'
-                className='inputText inputTextListing'
-                placeholder='Enter Show Name Here'
-                value={showTitle}
-                onChange={e => setShowTitle(e.target.value)}
-              />
-            </div> 
-          </div>
-          <IonButton
-            type='submit'
-            className='inlineButton'
-            disabled={isLoading || showTitle.trim() === ''} 
-            onClick={() => handleAddShow(showTitle)}
-          >
-            {isLoading ? <IonIcon icon={ timeOutline } /> : 'add'}
-          </IonButton>
-        </div>
-        <IonItem className='searchBox'>
-          <IonInput
-            type='text'
-            className=''
-            placeholder='Search...'
-            value={searchTerm}
-            onIonInput={e => debouncedSetSearchTerm((e.target as unknown as HTMLInputElement).value)} 
+      <ListHead title='Shows' noun='Show' onAdd={addShow} />
+      <IonContent>
+        <div className='page'>
+          <ListTools
+            search={search}
+            onSearch={setSearch}
+            placeholder={`Search ${plural(all.length, 'show')}`}
+            items={[
+              { text: 'By date', selected: sort === 'date', onPick: () => setSort('date') },
+              { text: 'Title, A to Z', selected: sort === 'az', onPick: () => setSort('az') },
+              { text: 'Title, Z to A', selected: sort === 'za', onPick: () => setSort('za') },
+              { text: withArchived ? 'Hide archived shows' : 'Show archived shows', onPick: () => setWithArchived(!withArchived) },
+            ]}
           />
-          Sort: 
-          <IonItem>
-          <IonIcon 
-            className='sortIcon'
-            icon={filterCircleOutline}
-            style={{ transform: sortAscending ? 'none' : 'rotate(180deg)' }}
-            onClick={sortShows}></IonIcon>
-          </IonItem>
-        </IonItem>
-        <IonList class='mainList'>
-        {filteredShows.map(show => (
-          <IonCard key={show.id}>
-            <IonCardHeader>
-              <IonCardTitle>
-                {show.title} 
-                {show.venue ? ` at ${show.venue}` : ''}
-              </IonCardTitle>
-            </IonCardHeader>
-            <IonCardContent>
-            <p>When:&nbsp;
-              {
-                show.showdate && !isNaN(new Date(show.showdate).getTime()) 
-                ? `${new Date(show.showdate).toLocaleDateString()} ${new Date(show.showdate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` 
-                : 'No data.'
-              }</p>
-              <div className='rowContainer cardContainer'>
-                <IonButton 
-                  fill='solid'
-                  color='primary'
-                  slot=''
-                  onClick={() => editShow(show.id)}
-                >
-                  edit
-                </IonButton>
-                <IonButton 
-                    className=''
-                    color='danger'
-                    onClick={() => setShowToDelete(show.id)} 
-                    >
-                    delete
-                  </IonButton>                
-              </div>
-            </IonCardContent>
-          </IonCard>
-          ))}
-        </IonList>
-        <IonAlert
-          isOpen={showToDelete !== null}
-          header={'Delete Show'}
-          message={'Are you sure you want to delete this show? This action cannot be undone.'}
-          buttons={[
-            {
-              text: 'Cancel',
-              role: 'cancel',
-              cssClass: 'secondary',
-              handler: () => setShowToDelete(null) 
-            },
-            {
-              text: 'Confirm',
-              handler: () => showToDelete !== null && deleteShow(showToDelete) 
-            }
-          ]}
-        />
-        <IonToast
-          isOpen={showToast}
-          onDidDismiss={() => setShowToast(false)}
-          message={toastMessage}
-          duration={2000}
-        />
+          {sort === 'date' ? (
+            <>
+              {next && hero(next)}
+              {group('Coming up', upcoming.filter(show => show !== next))}
+              {group('No date', undated)}
+              {group('Past', past, 'past')}
+            </>
+          ) : (
+            <ul className='rows'>
+              {[...shown].sort((a, b) => a.title.localeCompare(b.title) * (sort === 'az' ? 1 : -1)).map(row)}
+            </ul>
+          )}
+          {shows && shown.length === 0 && (
+            <p className='empty'>{term ? `Nothing matches “${search.trim()}”.` : 'No shows yet. Add your next one with the yellow button.'}</p>
+          )}
+        </div>
       </IonContent>
     </IonPage>
   );
 };
 
-export default showList;
+export default ShowList;

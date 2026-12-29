@@ -293,25 +293,6 @@ class DatabaseService {
     setlistItems[itemIndex].order = newOrder;
     await StorageService.setObject('setlistItems', setlistItems);
   }
-
-  async updateSetlistItem(itemToUpdate: SetlistItem): Promise<void> {
-    // console.log('updateSetlistItem', itemToUpdate);
-    const setlists = await this.getSetlists();
-    const setlist = setlists.find(s => s.id === itemToUpdate.setlistId);
-
-    if (!setlist) {
-      throw new Error(`Setlist with id ${itemToUpdate.setlistId} not found`);
-    }
-    const items = setlist.items ?? [];
-    const itemIndex = items.findIndex(item => item.id === itemToUpdate.id);
-
-    if (itemIndex === -1) {
-      throw new Error(`SetlistItem with id ${itemToUpdate.id} not found in Setlist ${itemToUpdate.setlistId}`);
-    }
-    items[itemIndex] = itemToUpdate;
-    setlist.items = items;
-    await this.editSetlist(setlist);
-  }
 }
 
 export default new DatabaseService();

@@ -1,8 +1,7 @@
-import { IonContent, IonHeader, IonPage, IonTitle, IonToolbar } from '@ionic/react';
-import { IonItem, IonSpinner } from '@ionic/react';
+import { IonContent, IonPage, IonSpinner } from '@ionic/react';
 import React, { useEffect, useState } from 'react';
 import DatabaseService from './DatabaseService'; // Import the DatabaseService
-import './Home.css';
+import { ListHead } from '../components/ui';
 
 const Home: React.FC = () => {
 
@@ -34,7 +33,7 @@ const Home: React.FC = () => {
     fetchData();
   }, []);
 
-  function sanitizeHtml(html) {
+  function sanitizeHtml(html: string) {
     // First, remove all tags except <a> and <br>
     html = html.replace(/<(?!\/?a(?=>|\s.*>))\/?.*?>/gims, '');
     // Then remove any attributes from <a> tags except for href
@@ -54,23 +53,13 @@ const Home: React.FC = () => {
 
   return (
     <IonPage>
-      <IonHeader>
-        <IonToolbar>
-          <IonTitle>Punnote</IonTitle>
-        </IonToolbar>
-      </IonHeader>
+      <ListHead title='Punnote' />
       <IonContent>
-        <IonHeader>
-        </IonHeader>
-        <IonItem className='loader' color='black'>
-            <div className='homeSplashtext'>
-              {loading ? (
-                <IonSpinner name='lines'></IonSpinner>
-              ) : (
-                <div className='homeSplashtext' dangerouslySetInnerHTML={{ __html: randomLine }} />
-              )}
-            </div>
-        </IonItem>
+        <div className='page'>
+          <p className='splash'>
+            {loading ? <IonSpinner name='lines' /> : <span dangerouslySetInnerHTML={{ __html: randomLine }} />}
+          </p>
+        </div>
       </IonContent>
     </IonPage>
   );
