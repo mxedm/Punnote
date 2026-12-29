@@ -1,17 +1,26 @@
-import React, { useEffect, useState } from 'react';
-import { IonContent, IonPage } from '@ionic/react';
+import React, { useState } from 'react';
+import { IonContent, IonIcon, IonPage, useIonViewWillEnter } from '@ionic/react';
+import { add } from 'ionicons/icons';
 import { useParams } from 'react-router-dom';
 import DatabaseService, { Bit } from './DatabaseService';
 import { useAutosave } from './useAutosave';
-import { ConfirmDelete, EditHead, GrowingText, historyLine, Menu, StarPicker, useBack } from '../components/ui';
+import { Outing, outingsOf } from './history';
+import { allTags, readTags } from './tags';
+import { clock } from '../format';
+import { AskText, ConfirmDelete, EditHead, GrowingText, historyLine, Menu, StarPicker, useBack } from '../components/ui';
 
-const editable = ({ title, content, notes, length, rating, archive }: Bit) =>
-  ({ title, content, notes, length, rating, archive });
+const editable = ({ title, content, notes, length, rating, tags, archive }: Bit) =>
+  ({ title, content, notes, length, rating, tags, archive });
+
+const STARTER_TAGS = ['clean', 'crowd work', 'new'];
 
 const BitEdit: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const [bit, setBit] = useState<Bit | null>(null);
   const [values, setValues] = useState<ReturnType<typeof editable> | null>(null);
+  const [knownTags, setKnownTags] = useState<string[]>([]);
+  const [outings, setOutings] = useState<Outing[]>([]);
+  const [addingTag, setAddingTag] = useState(false);
   const [menu, setMenu] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const back = useBack('/bitList');
@@ -20,9 +29,13 @@ const BitEdit: React.FC = () => {
     if (bit && changed) await DatabaseService.editBit({ ...bit, ...changed });
   });
 
-  useEffect(() => {
-    DatabaseService.getBit(Number(id)).then(found => {
+  // On every visit, because Play can change a bit's length while this page waits in its tab.
+  useIonViewWillEnter(() => {
+    DatabaseService.getAllData().then(data => {
+      const found = data.bits.find(other => other.id === Number(id));
       if (!found) return;
+      setKnownTags(allTags(data.bits));
+      setOutings(outingsOf(found.id, data));
       markLoaded(editable(found));
       setBit(found);
       setValues(editable(found));
@@ -34,6 +47,16 @@ const BitEdit: React.FC = () => {
   const remove = async () => {
     await DatabaseService.removeBit(Number(id));
     back();
+  };
+
+  const tagChoices = values ? readTags([...values.tags, ...(knownTags.length ? knownTags : STARTER_TAGS)]) : [];
+  const toggleTag = (tag: string) => change({
+    tags: values!.tags.includes(tag) ? values!.tags.filter(other => other !== tag) : readTags([...values!.tags, tag]),
+  });
+  const addTag = (tag: string) => {
+    // Reuse the spelling already in use, so "Clean" and "clean" stay one tag.
+    const known = tagChoices.find(other => other.toLowerCase() === readTags(tag)[0]?.toLowerCase());
+    change({ tags: readTags([...values!.tags, ...(known ? [known] : readTags(tag))]) });
   };
 
   const minutes = Math.floor((values?.length ?? 0) / 60);
@@ -70,9 +93,32 @@ const BitEdit: React.FC = () => {
                 <StarPicker rating={values.rating} onChange={rating => change({ rating })} />
               </div>
             </div>
+            <div className='field' role='group' aria-label='Tags'>
+              <span>Tags</span>
+              <div className='chips'>
+                {tagChoices.map(tag => (
+                  <button key={tag} className={values.tags.includes(tag) ? 'on' : ''} aria-pressed={values.tags.includes(tag)} onClick={() => toggleTag(tag)}>{tag}</button>
+                ))}
+                <button onClick={() => setAddingTag(true)}><IonIcon icon={add} aria-hidden='true' />Tag</button>
+              </div>
+            </div>
+            <div className='field'>
+              <span>Where you've done it</span>
+              {outings.length === 0 && <p className='empty'>Nowhere yet. Past shows with this bit in their setlist appear here.</p>}
+              <ul className='outings'>
+                {outings.map(outing => (
+                  <li key={outing.key}>
+                    <span className='outingDate'>{outing.date.toLocaleDateString([], { dateStyle: 'medium' })}</span>
+                    <span>{outing.practice ? 'Practice' : [outing.title, outing.venue].filter(Boolean).join(', ')}</span>
+                    {outing.seconds !== null && <span className='time'>{clock(outing.seconds)}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
         )}
       </IonContent>
+      <AskText isOpen={addingTag} header='New tag' placeholder='political' onClose={() => setAddingTag(false)} onSubmit={addTag} />
       {bit && values && (
         <Menu
           isOpen={menu}

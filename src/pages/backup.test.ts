@@ -5,8 +5,8 @@ const when = '2024-01-01T19:00:00.000Z';
 const stamps = { archive: false, created: when as any, modified: when as any, revision: 2 };
 const data = {
   bits: [
-    { id: 1, title: '1984', content: 'He said, "hi"\nthen left;\ttrue', notes: '007', length: 90, rating: 3, ...stamps },
-    { id: 2, title: 'true', content: '', notes: '', length: 0, rating: 0, ...stamps, archive: true },
+    { id: 1, title: '1984', content: 'He said, "hi"\nthen left;\ttrue', notes: '007', length: 90, rating: 3, tags: ['clean', 'crowd work'], ...stamps },
+    { id: 2, title: 'true', content: '', notes: '', length: 0, rating: 0, tags: [], ...stamps, archive: true },
   ],
   setlists: [{ id: 10, title: 'Friday', goalLength: 5, ...stamps }],
   setlistItems: [
@@ -17,6 +17,7 @@ const data = {
     id: 20, title: 'Mic night', venue: 'Bar', notes: '', showdate: when as any, setlength: 5, compensation: 20,
     mediaurl: '', type: 'Showcase', setlistID: 10, rating: 4, ...stamps,
   }],
+  plays: [{ id: 1, bitID: 1, setlistID: 10, showID: 20, title: 'Mic night', venue: 'Bar', date: when, seconds: 97 }],
 };
 
 // Header and rows as written by the app before this change, including the doubled "type" column.
@@ -37,7 +38,8 @@ test('a backup restores exactly what was saved', () => {
 test('backups from earlier versions still load', () => {
   const { data: old, skipped } = parseBackup(legacy);
   expect(skipped).toBe(0);
-  expect(old.bits[0]).toMatchObject({ id: 1, title: '1984', content: 'one, two\nthree', notes: '', length: 90 });
+  expect(old.bits[0]).toMatchObject({ id: 1, title: '1984', content: 'one, two\nthree', notes: '', length: 90, tags: [] });
+  expect(old.plays).toEqual([]);
   expect(old.setlists[0]).toMatchObject({ id: 10, title: 'Friday', goalLength: 5 });
   expect(old.setlistItems[0]).toMatchObject({ bitID: 1, setlistID: 10, isPlaintext: false });
   expect(old.shows[0]).toMatchObject({ venue: 'Bar', compensation: 20, setlistID: 10, archive: true, type: '' });

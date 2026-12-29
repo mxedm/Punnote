@@ -211,3 +211,15 @@ export const TimeBar: React.FC<{ lengths: number[]; goal: number; elapsed?: numb
       </div>
     );
   };
+
+export const TagFilter: React.FC<{ tags: string[]; picked: string[]; onChange: (picked: string[]) => void }> =
+  ({ tags, picked, onChange }) => tags.length === 0 ? null : (
+    <div className='chips scroll' role='group' aria-label='Filter by tag'>
+      {tags.map(tag => (
+        <button key={tag} className={picked.includes(tag) ? 'on' : ''} aria-pressed={picked.includes(tag)}
+          onClick={() => onChange(picked.includes(tag) ? picked.filter(other => other !== tag) : [...picked, tag])}>
+          {tag}
+        </button>
+      ))}
+    </div>
+  );

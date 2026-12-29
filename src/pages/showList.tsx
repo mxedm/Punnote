@@ -100,7 +100,7 @@ const ShowList: React.FC = () => {
           <span className='heroVenue'>{show.venue}</span>
         </button>
         {setlist ? (
-          <button className='heroPlay' onClick={() => history.push(`/setlistPlay/${setlist.id}`)}>
+          <button className='heroPlay' onClick={() => history.push(`/setlistPlay/${setlist.id}?show=${show.id}`)}>
             <IonIcon icon={play} aria-hidden='true' />
             <span>Play {setlist.title}</span>
             <span>{clock(length)}</span>

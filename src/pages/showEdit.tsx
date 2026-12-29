@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { IonContent, IonIcon, IonPage } from '@ionic/react';
+import React, { useState } from 'react';
+import { IonContent, IonIcon, IonPage, useIonViewWillEnter } from '@ionic/react';
 import { play } from 'ionicons/icons';
 import { useHistory, useParams } from 'react-router-dom';
 import DatabaseService, { Setlist, Show } from './DatabaseService';
@@ -31,7 +31,7 @@ const ShowEdit: React.FC = () => {
     }
   });
 
-  useEffect(() => {
+  useIonViewWillEnter(() => {
     DatabaseService.getSetlists().then(setSetlists);
     DatabaseService.getShows().then(shows => {
       const found = shows.find(({ id: showId }) => showId === Number(id));
@@ -74,7 +74,7 @@ const ShowEdit: React.FC = () => {
               </select>
             </label>
             {setlist && (
-              <button className='big' style={{ marginBottom: 20 }} onClick={() => history.push(`/setlistPlay/${setlist.id}`)}>
+              <button className='big' style={{ marginBottom: 20 }} onClick={() => history.push(`/setlistPlay/${setlist.id}?show=${id}`)}>
                 <IonIcon icon={play} aria-hidden='true' />Play set
               </button>
             )}

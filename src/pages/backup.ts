@@ -1,11 +1,13 @@
 import Papa from 'papaparse';
-import type { Bit, Setlist, SetlistItem, Show } from './DatabaseService';
+import type { Bit, Play, Setlist, SetlistItem, Show } from './DatabaseService';
+import { readTags } from './tags';
 
 export interface BackupData {
   bits: Bit[];
   setlists: Setlist[];
   setlistItems: SetlistItem[];
   shows: Show[];
+  plays: Play[];
 }
 
 export interface ParsedBackup {
@@ -45,6 +47,7 @@ export const normalizeBit = (row: Row): Bit => ({
   notes: text(row.notes),
   length: number(row.length),
   rating: number(row.rating),
+  tags: readTags(row.tags),
   archive: flag(row.archive),
   created: date(row.created),
   modified: date(row.modified),
@@ -88,21 +91,34 @@ export const normalizeShow = (row: Row): Show => ({
   revision: number(row.revision),
 });
 
+export const normalizePlay = (row: Row): Play => ({
+  id: number(row.id),
+  bitID: number(row.bitID),
+  setlistID: number(row.setlistID),
+  showID: number(row.showID),
+  title: text(row.title),
+  venue: text(row.venue),
+  date: date(row.date) as unknown as string,
+  seconds: number(row.seconds),
+});
+
 // "type" says what kind of row it is, so a show's own type goes in "showType".
 const COLUMNS = [
   'id', 'title', 'content', 'notes', 'length', 'rating', 'archive',
   'created', 'modified', 'revision', 'type', 'order', 'bitID', 'plaintext',
   'setlistID', 'isPlaintext', 'goalLength', 'venue', 'showdate',
   'setlength', 'compensation', 'mediaurl', 'showType',
+  'tags', 'showID', 'date', 'seconds',
 ];
 
 export const createBackup = (data: BackupData): string =>
   Papa.unparse(
     [
-      ...data.bits.map(bit => ({ ...bit, type: 'bit' })),
+      ...data.bits.map(bit => ({ ...bit, tags: bit.tags.join(', '), type: 'bit' })),
       ...data.setlists.map(setlist => ({ ...setlist, type: 'setlist' })),
       ...data.setlistItems.map(item => ({ ...item, type: 'setlistItem' })),
       ...data.shows.map(show => ({ ...show, type: 'show', showType: show.type })),
+      ...data.plays.map(play => ({ ...play, type: 'play' })),
     ],
     { columns: COLUMNS }
   );
@@ -125,7 +141,7 @@ export const parseBackup = (csv: string): ParsedBackup => {
     throw new Error('This backup file is damaged or incomplete.');
   }
 
-  const data: BackupData = { bits: [], setlists: [], setlistItems: [], shows: [] };
+  const data: BackupData = { bits: [], setlists: [], setlistItems: [], shows: [], plays: [] };
   let skipped = 0;
   for (const row of parsed.data) {
     if (number(row.id) === 0) {
@@ -145,6 +161,9 @@ export const parseBackup = (csv: string): ParsedBackup => {
       case 'show':
         // Older backups have no showType column; the show type was never saved in them.
         data.shows.push(normalizeShow({ ...row, type: row.showType }));
+        break;
+      case 'play':
+        data.plays.push(normalizePlay(row));
         break;
       default:
         skipped++;

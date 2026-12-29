@@ -293,3 +293,50 @@ ion-action-sheet .action-sheet-destructive { color: var(--alert) !important; }
 
 ion-alert .alert-message { color: var(--text) !important; }
 ion-action-sheet .action-sheet-title { color: var(--muted) !important; }
+
+/* Tags */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; }
+.chips.scroll { flex-wrap: nowrap; overflow-x: auto; margin: -8px -20px 12px; padding: 4px 20px; scrollbar-width: none; }
+.sheet .chips.scroll { flex: none; margin: -4px 0 10px; }
+.page .chips button, .sheet .chips button {
+  flex: none;
+  min-height: 44px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 22px;
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+}
+.page .chips button.on, .sheet .chips button.on { background: var(--accent); color: var(--ground); }
+
+/* Bit history */
+.outings { list-style: none; margin: 0; padding: 0; }
+.outings li { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 8px 0; }
+.outingDate { color: var(--muted); }
+.field .empty { margin: 4px 0 8px; font-size: 16px; }
+.heard { display: block; margin-top: 4px; color: var(--alert); font: 500 14px/1.3 var(--ion-font-family); }
+
+/* After the set */
+.summary h1 { font-size: 46px; }
+.summary .rows { margin: 18px 0; border-bottom: 1px solid var(--line); }
+.summary .rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 14px; align-items: baseline; padding: 12px 0; }
+.summary .name { font-size: 26px; }
+.summary .planned { color: var(--muted); }
+.summary label { display: flex; align-items: center; gap: 12px; min-height: 52px; font-size: 17px; }
+.summary select {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.summary input[type='checkbox'] { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--accent); }
+.controls.two { grid-template-columns: 1fr 1fr; }
+.play .controls.two button { font-size: 20px; font-weight: 700; }

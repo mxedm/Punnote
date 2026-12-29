@@ -1,6 +1,6 @@
 import StorageService from './StorageService';
 import {
-  BackupData, createBackup, normalizeBit, normalizeSetlist, normalizeSetlistItem, normalizeShow
+  BackupData, createBackup, normalizeBit, normalizePlay, normalizeSetlist, normalizeSetlistItem, normalizeShow
 } from './backup';
 
 export interface Bit {
@@ -10,6 +10,7 @@ export interface Bit {
   notes: string;
   length: number;
   rating: number;
+  tags: string[];
   archive: boolean;
   created: Date;
   modified: Date;
@@ -53,6 +54,20 @@ export interface Show {
   revision: number;
 }
 
+/** One bit performed once, timed in Play. Bits from the same run share a date. */
+export interface Play {
+  id: number;
+  bitID: number;
+  setlistID: number;
+  /** 0 for a practice run. */
+  showID: number;
+  /** The show's title and venue at the time, in case the show is deleted. */
+  title: string;
+  venue: string;
+  date: string;
+  seconds: number;
+}
+
 class DatabaseService {
 
   private refreshListeners: Array<() => void> = [];
@@ -85,11 +100,16 @@ class DatabaseService {
     await StorageService.setObject('shows', shows);
   };
 
+  updatePlays = async (plays: Play[]): Promise<void> => {
+    await StorageService.setObject('plays', plays);
+  };
+
   getAllData = async (): Promise<BackupData> => ({
     bits: await this.getBits(),
     setlists: await this.getSetlists(),
     setlistItems: await this.getSetlistItems(),
     shows: await this.getShows(),
+    plays: await this.getPlays(),
   });
 
   exportDataToCSV = async (): Promise<string> => createBackup(await this.getAllData());
@@ -110,6 +130,7 @@ class DatabaseService {
     await this.updateSetlists(data.setlists);
     await this.updateSetlistItems(data.setlistItems);
     await this.updateShows(data.shows);
+    await this.updatePlays(data.plays);
   };
 
   async refresh() {
@@ -121,6 +142,7 @@ class DatabaseService {
     await StorageService.setObject('setlists', []);
     await StorageService.setObject('setlistItems', []);
     await StorageService.setObject('shows', []);
+    await StorageService.setObject('plays', []);
   }
 
   async addBit(bit: Bit): Promise<void> {
@@ -215,6 +237,42 @@ class DatabaseService {
     return (await StorageService.getObject<any[]>('shows') || []).map(normalizeShow);
   }
 
+  async getPlays(): Promise<Play[]> {
+    return (await StorageService.getObject<any[]>('plays') || []).map(normalizePlay);
+  }
+
+  /** Records a finished run, and makes its times the bits' lengths when asked to. */
+  async addPlays(plays: Omit<Play, 'id'>[], updateLengths: boolean): Promise<void> {
+    const saved = await this.getPlays();
+    const lastId = saved.reduce((max, play) => Math.max(max, play.id), 0);
+    await this.updatePlays([...saved, ...plays.map((play, index) => ({ ...play, id: lastId + 1 + index }))]);
+    if (!updateLengths) return;
+    const bits = await this.getBits();
+    await this.updateBits(bits.map(bit => {
+      const play = plays.find(({ bitID }) => bitID === bit.id);
+      return play && play.seconds !== bit.length ? { ...bit, length: play.seconds, modified: new Date() } : bit;
+    }));
+  }
+
+  /** Copies a setlist and everything in it. Returns the new setlist's id. */
+  async copySetlist(id: number): Promise<number> {
+    const original = await this.getSetlist(id);
+    const setlists = await this.getSetlists();
+    const newId = Math.max(Date.now(), ...setlists.map(setlist => setlist.id + 1));
+    const now = new Date();
+    const items = await this.getSetlistItems();
+    const lastItemId = items.reduce((max, item) => Math.max(max, item.id), 0);
+    const copies = items
+      .filter(item => item.setlistID === id)
+      .map((item, index) => ({ ...item, id: lastItemId + 1 + index, setlistID: newId }));
+    await this.updateSetlists([
+      ...setlists,
+      { ...original, id: newId, title: `${original.title} copy`, created: now, modified: now, revision: 0 },
+    ]);
+    await this.updateSetlistItems([...items, ...copies]);
+    return newId;
+  }
+
   async removeSetlist(id: number): Promise<void> {
     let setlists = await this.getSetlists();
     setlists = setlists.filter(setlist => setlist.id !== id);
@@ -231,6 +289,7 @@ class DatabaseService {
     let setlistItems = await this.getSetlistItems();
     setlistItems = setlistItems.filter(item => item.bitID !== bitId);
     await StorageService.setObject('setlistItems', setlistItems);
+    await this.updatePlays((await this.getPlays()).filter(play => play.bitID !== bitId));
   }
 
   async removeShow(showId: number): Promise<void> {

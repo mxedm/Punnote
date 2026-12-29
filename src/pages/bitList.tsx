@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { IonContent, IonPage, useIonViewWillEnter } from '@ionic/react';
 import { useHistory } from 'react-router-dom';
 import DatabaseService, { Bit } from './DatabaseService';
-import { ListHead, ListTools, Stars } from '../components/ui';
+import { ListHead, ListTools, Stars, TagFilter } from '../components/ui';
+import { allTags, hasTags } from './tags';
 import { clock, plural } from '../format';
 
 const byDate = (field: 'created' | 'modified') => (a: Bit, b: Bit) =>
@@ -22,23 +23,27 @@ const BitList: React.FC = () => {
   const [bits, setBits] = useState<Bit[] | null>(null);
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<Sort>('az');
+  const [tags, setTags] = useState<string[]>([]);
   const [withArchived, setWithArchived] = useState(false);
   const history = useHistory();
 
   useIonViewWillEnter(() => {
-    DatabaseService.getBits().then(setBits);
+    DatabaseService.getBits().then(found => {
+      setBits(found);
+      setTags(picked => picked.filter(tag => allTags(found).includes(tag))); // a tag can disappear with its last bit
+    });
   });
 
   const addBit = async (title: string) => {
-    const bit = { id: Date.now(), title, content: '', notes: '', length: 0, rating: 0, archive: false };
-    await DatabaseService.addBit(bit as Bit);
+    const bit = { id: Date.now(), title, content: '', notes: '', length: 0, rating: 0, tags: [], archive: false } as unknown as Bit;
+    await DatabaseService.addBit(bit);
     history.push(`/bitEdit/${bit.id}`);
   };
 
   const all = (bits ?? []).filter(bit => withArchived || !bit.archive);
   const term = search.trim().toLowerCase();
   const shown = all
-    .filter(bit => [bit.title, bit.content, bit.notes].some(text => text.toLowerCase().includes(term)))
+    .filter(bit => hasTags(bit, tags) && [bit.title, bit.content, bit.notes, ...bit.tags].some(text => text.toLowerCase().includes(term)))
     .sort(sorts[sort].compare);
 
   return (
@@ -57,6 +62,7 @@ const BitList: React.FC = () => {
               { text: withArchived ? 'Hide archived bits' : 'Show archived bits', onPick: () => setWithArchived(!withArchived) },
             ]}
           />
+          <TagFilter tags={allTags(all)} picked={tags} onChange={setTags} />
           <ul className='rows'>
             {shown.map(bit => (
               <li key={bit.id}>
@@ -77,7 +83,7 @@ const BitList: React.FC = () => {
             ))}
           </ul>
           {bits && shown.length === 0 && (
-            <p className='empty'>{term ? `Nothing matches “${search.trim()}”.` : 'No bits yet. Add your first one with the yellow button.'}</p>
+            <p className='empty'>{term ? `Nothing matches “${search.trim()}”.` : tags.length ? 'No bits have all of those tags.' : 'No bits yet. Add your first one with the yellow button.'}</p>
           )}
         </div>
       </IonContent>

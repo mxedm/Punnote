@@ -4,10 +4,13 @@ import {
 } from '@ionic/react';
 import { add, close, play, reorderTwoOutline } from 'ionicons/icons';
 import { useHistory, useParams } from 'react-router-dom';
-import DatabaseService, { Bit, Setlist, SetlistItem } from './DatabaseService';
+import DatabaseService, { Setlist, SetlistItem } from './DatabaseService';
+import type { BackupData } from './backup';
 import { useAutosave } from './useAutosave';
-import { AskText, ConfirmDelete, EditHead, GrowingText, historyLine, Menu, SearchBox, TimeBar, useBack } from '../components/ui';
-import { clock, plural } from '../format';
+import { AskText, ConfirmDelete, EditHead, GrowingText, historyLine, Menu, SearchBox, TagFilter, TimeBar, useBack } from '../components/ui';
+import { lastAt, outingsOf } from './history';
+import { allTags, hasTags } from './tags';
+import { clock, plural, readDate } from '../format';
 
 const SetlistEdit: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -16,10 +19,11 @@ const SetlistEdit: React.FC = () => {
   const back = useBack('/setlistList');
   const [setlist, setSetlist] = useState<Setlist | null>(null);
   const [items, setItems] = useState<SetlistItem[]>([]);
-  const [bits, setBits] = useState<Bit[]>([]);
+  const [data, setData] = useState<BackupData>({ bits: [], setlists: [], setlistItems: [], shows: [], plays: [] });
   const [title, setTitle] = useState('');
   const [goalLength, setGoalLength] = useState(0);
   const [adding, setAdding] = useState<'bit' | 'reminder' | null>(null);
+  const [tags, setTags] = useState<string[]>([]);
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState<SetlistItem | null>(null);
   const [menu, setMenu] = useState(false);
@@ -35,7 +39,7 @@ const SetlistEdit: React.FC = () => {
   };
 
   useIonViewWillEnter(() => {
-    DatabaseService.getBits().then(setBits);
+    DatabaseService.getAllData().then(setData);
     fetchItems();
     DatabaseService.getSetlist(setlistID).then(found => {
       markLoaded({ title: found.title, goalLength: found.goalLength || 0 });
@@ -74,6 +78,25 @@ const SetlistEdit: React.FC = () => {
     back();
   };
 
+  const copySetlist = async () => {
+    const copyId = await DatabaseService.copySetlist(setlistID);
+    history.push(`/setlistEdit/${copyId}`);
+  };
+
+  const { bits, shows } = data;
+
+  // Rooms this set is headed for, so bits they have already heard can be pointed out.
+  const today = new Date().setHours(0, 0, 0, 0);
+  const venues = shows
+    .filter(show => show.setlistID === setlistID && (readDate(show.showdate)?.getTime() ?? 0) >= today)
+    .map(show => show.venue);
+  const heardBefore = (bitID: number) => {
+    const last = lastAt(venues, outingsOf(bitID, data, new Date(today)));
+    return last && (
+      <span className='heard'>Done at {last.venue.trim()}, {last.date.toLocaleDateString([], { dateStyle: 'medium' })}</span>
+    );
+  };
+
   const bitOf = (item: SetlistItem) => item.isPlaintext ? undefined : bits.find(bit => bit.id === item.bitID);
   const nameOf = (item: SetlistItem) => item.isPlaintext ? item.plaintext : bitOf(item)?.title ?? '(deleted bit)';
 
@@ -84,7 +107,7 @@ const SetlistEdit: React.FC = () => {
   const available = bits
     .filter(bit => !bit.archive && !items.some(item => item.bitID === bit.id))
     .sort((a, b) => a.title.localeCompare(b.title));
-  const found = available.filter(bit => bit.title.toLowerCase().includes(search.trim().toLowerCase()));
+  const found = available.filter(bit => hasTags(bit, tags) && bit.title.toLowerCase().includes(search.trim().toLowerCase()));
 
   let number = 0;
 
@@ -116,7 +139,7 @@ const SetlistEdit: React.FC = () => {
                     <div className='setItem' key={item.id}>
                       <button onClick={() => setPicked(item)}>
                         <span className='num'>{item.isPlaintext ? '' : ++number}</span>
-                        <span className={item.isPlaintext ? 'cue' : 'name'}>{nameOf(item)}</span>
+                        <span className={item.isPlaintext ? 'cue' : 'name'}>{nameOf(item)}{bit && heardBefore(bit.id)}</span>
                         {bit && (bit.length > 0
                           ? <span className='time'>{clock(bit.length)}</span>
                           : <span className='time none' aria-label='No length yet'>–:––</span>)}
@@ -129,7 +152,7 @@ const SetlistEdit: React.FC = () => {
             ) : <p className='empty'>Nothing in this set yet. Add bits, and reminders like “say hi to the host”.</p>}
 
             <div className='pair setAdd'>
-              <button className='quiet' onClick={() => { setSearch(''); setAdding('bit'); }}>
+              <button className='quiet' onClick={() => { setSearch(''); setTags([]); setAdding('bit'); }}>
                 <IonIcon icon={add} aria-hidden='true' />Bit
               </button>
               <button className='quiet' onClick={() => setAdding('reminder')}>
@@ -152,6 +175,7 @@ const SetlistEdit: React.FC = () => {
           <div className='tools'>
             <SearchBox value={search} onChange={setSearch} placeholder={`Search ${plural(available.length, 'bit')}`} />
           </div>
+          <TagFilter tags={allTags(available)} picked={tags} onChange={setTags} />
           <ul className='rows'>
             {found.map(bit => (
               <li key={bit.id}>
@@ -160,7 +184,7 @@ const SetlistEdit: React.FC = () => {
                   addItem({ bitID: bit.id, isPlaintext: false, plaintext: '' });
                 }}>
                   <span className='rowLine'>
-                    <span className='name'>{bit.title || 'Untitled'}</span>
+                    <span className='name'>{bit.title || 'Untitled'}{heardBefore(bit.id)}</span>
                     {bit.length > 0 && <span className='time'>{clock(bit.length)}</span>}
                   </span>
                 </button>
@@ -195,7 +219,7 @@ const SetlistEdit: React.FC = () => {
         onClose={() => setMenu(false)}
         header={title || 'Untitled'}
         detail={setlist ? historyLine(setlist) : undefined}
-        items={[{ text: 'Delete', danger: true, onPick: () => setDeleting(true) }]}
+        items={[{ text: 'Make a copy', onPick: () => { copySetlist(); } }, { text: 'Delete', danger: true, onPick: () => setDeleting(true) }]}
       />
       <ConfirmDelete
         isOpen={deleting}
