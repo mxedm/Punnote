@@ -3,28 +3,26 @@ import { IonIcon, IonPage, useIonViewWillEnter, useIonViewWillLeave } from '@ion
 import { chevronBack, chevronForward, close, listOutline, pause, play } from 'ionicons/icons';
 import { useLocation, useParams } from 'react-router-dom';
 import { KeepAwake } from '@capacitor-community/keep-awake';
-import DatabaseService, { Bit, Setlist, SetlistItem, Show } from './DatabaseService';
-import StorageService from './StorageService';
+import { addPlays, getAll, Setlist, Show } from './database';
+import { entriesOf, SetEntry } from './setlists';
+import { readStored, store } from './storage';
 import { elapsed, moveTo, newRun, resume, Run, secondsOn, SKIPPED_UNDER, start, stop } from './run';
 import { TimeBar, useBack } from '../components/ui';
 import { clock, readDate } from '../format';
-
-interface Step { id: number; name: string; notes: string; length: number; bitID?: number; isCue: boolean }
 
 // Not every browser can hold the screen on. The set still plays without it.
 const keepScreenOn = (on: boolean) => {
   (on ? KeepAwake.keepAwake() : KeepAwake.allowSleep()).catch(() => undefined);
 };
 
-const draftKey = (id: string) => `playDraft-${id}`;
-
 const HALF_DAY = 12 * 60 * 60 * 1000;
 
 const SetlistPlay: React.FC = () => {
-  const { id } = useParams<{ id: string }>();
+  const id = Number(useParams<{ id: string }>().id);
+  const draftKey = `playDraft-${id}`;
   const { search } = useLocation();
   const [setlist, setSetlist] = useState<Setlist | null>(null);
-  const [steps, setSteps] = useState<Step[] | null>(null);
+  const [steps, setSteps] = useState<SetEntry[] | null>(null);
   const [shows, setShows] = useState<Show[]>([]);
   const [showID, setShowID] = useState(0);
   const [updateLengths, setUpdateLengths] = useState(true);
@@ -40,39 +38,40 @@ const SetlistPlay: React.FC = () => {
   const setRun = (next: Run) => {
     setRunState(next);
     setNow(Date.now());
-    StorageService.setObject(draftKey(id), next).catch(() => undefined);
+    try {
+      store(draftKey, next);
+    } catch {
+      // The run still works without a copy.
+    }
   };
-  const clearDraft = () => localStorage.removeItem(draftKey(id));
+  const clearDraft = () => localStorage.removeItem(draftKey);
 
   useIonViewWillEnter(() => {
     const load = async () => {
-      const { bits, setlistItems, shows: allShows } = await DatabaseService.getAllData();
-      const loaded = setlistItems
-        .filter(item => item.setlistID === Number(id))
-        .sort((a, b) => a.order - b.order)
-        .map(item => toStep(item, bits));
-      const saved = await StorageService.getObject<Run>(draftKey(id)).catch(() => null);
+      const data = await getAll();
+      const loaded = entriesOf(id, data);
+      const saved = readStored<Run>(draftKey);
       const restored = saved && resume(saved, loaded.map(step => step.id), Date.now());
       setRunState(restored || newRun(loaded[0]?.id ?? 0));
       setNow(Date.now());
       setSteps(loaded);
 
       // Opened from a show, or on the day of one that uses this set.
-      const playable = allShows.filter(show => !show.archive || show.setlistID === Number(id));
+      const playable = data.shows.filter(show => !show.archive || show.setlistID === id);
       const timeTo = (show: Show) => Math.abs((readDate(show.showdate)?.getTime() ?? 0) - Date.now());
       const tonight = playable
-        .filter(show => show.setlistID === Number(id) && timeTo(show) < HALF_DAY)
+        .filter(show => show.setlistID === id && timeTo(show) < HALF_DAY)
         .sort((a, b) => timeTo(a) - timeTo(b))[0];
       const asked = Number(new URLSearchParams(search).get('show'));
       setShows(playable.sort((a, b) => timeTo(a) - timeTo(b)));
       setShowID(playable.find(show => show.id === asked && timeTo(show) < HALF_DAY)?.id ?? tonight?.id ?? 0);
-      setSetlist(await DatabaseService.getSetlist(Number(id)));
+      setSetlist(data.setlists.find(setlist => setlist.id === id) ?? null);
     };
     load().catch(error => {
       console.error('Error fetching data:', error);
       setSteps(old => old ?? []);
     });
-  }, [id]);
+  }, [id, search]);
 
   const running = run !== null && run.startedAt !== null;
 
@@ -103,10 +102,11 @@ const SetlistPlay: React.FC = () => {
   const current = Math.max(0, steps?.findIndex(({ id: stepId }) => stepId === run?.current) ?? 0);
   const step = steps?.[current];
   const next = steps?.[current + 1];
+  const notes = step?.bit?.notes.trim();
   const seconds = run ? Math.floor(elapsed(run, now) / 1000) : 0;
   const fresh = !running && seconds === 0;
 
-  const jumpTo = (target: Step) => { if (run) setRun(moveTo(run, target.id, Date.now())); };
+  const jumpTo = (target: SetEntry) => { if (run) setRun(moveTo(run, target.id, Date.now())); };
 
   const pauseClock = () => { if (run) setRun(stop(run, Date.now())); };
 
@@ -139,24 +139,24 @@ const SetlistPlay: React.FC = () => {
 
   // Performers often walk off without tapping Finish, so closing offers to keep the times too.
   const closePlay = () => {
-    const timed = run && steps?.some(({ id: stepId, bitID }) =>
-      bitID && secondsOn(moveTo(run, run.current, Date.now()), stepId) >= SKIPPED_UNDER);
+    const timed = run && steps?.some(({ id: stepId, bit }) =>
+      bit && secondsOn(moveTo(run, run.current, Date.now()), stepId) >= SKIPPED_UNDER);
     if (timed) finish();
     else leave();
   };
 
-  const performed = steps?.flatMap(({ id: stepId, bitID, name, length }) => {
+  const performed = steps?.flatMap(({ id: stepId, bit, name, length }) => {
     const took = run ? secondsOn(run, stepId) : 0;
-    return bitID ? [{ stepId, bitID, name, length, took, skipped: took < SKIPPED_UNDER }] : [];
+    return bit ? [{ stepId, bitID: bit.id, name, length, took, skipped: took < SKIPPED_UNDER }] : [];
   }) ?? [];
 
   const save = async () => {
     const show = shows.find(({ id: other }) => other === showID);
     const date = new Date().toISOString();
     try {
-      await DatabaseService.addPlays(
+      await addPlays(
         performed.filter(({ skipped }) => !skipped).map(({ bitID, took }) => ({
-          bitID, setlistID: Number(id), showID: show?.id ?? 0, title: show?.title ?? '', venue: show?.venue ?? '', date, seconds: took,
+          bitID, setlistID: id, showID: show?.id ?? 0, title: show?.title ?? '', venue: show?.venue ?? '', date, seconds: took,
         })),
         updateLengths
       );
@@ -172,13 +172,19 @@ const SetlistPlay: React.FC = () => {
 
   const size = (step?.name.length ?? 0) > 60 ? 'longest' : (step?.name.length ?? 0) > 24 ? 'long' : '';
 
+  const clockFace = (
+    <>
+      <span className={`clock ${goal > 0 && seconds > goal ? 'over' : ''}`} role='timer'>{clock(seconds)}</span>
+      <span className='goal'>{goal > 0 ? `of ${clock(goal)}` : ''}</span>
+    </>
+  );
+
   if (finished) {
     return (
       <IonPage className='playPage'>
         <div className='play'>
           <div className='clockRow'>
-            <span className={`clock ${goal > 0 && seconds > goal ? 'over' : ''}`}>{clock(seconds)}</span>
-            <span className='goal'>{goal > 0 ? `of ${clock(goal)}` : ''}</span>
+            {clockFace}
             <button className='restart' onClick={leave}>Discard</button>
           </div>
           <main className='stage summary' ref={stageRef}>
@@ -218,8 +224,7 @@ const SetlistPlay: React.FC = () => {
     <IonPage className='playPage'>
       <div className='play'>
         <div className='clockRow'>
-          <span className={`clock ${goal > 0 && seconds > goal ? 'over' : ''}`} role='timer'>{clock(seconds)}</span>
-          <span className='goal'>{goal > 0 ? `of ${clock(goal)}` : ''}</span>
+          {clockFace}
           {!running && !fresh && <button className='restart' onClick={restart}>Restart</button>}
           <button className='iconButton' aria-label={showAll ? 'Show the current bit' : 'Show the whole set'} aria-pressed={showAll} onClick={() => setShowAll(!showAll)}>
             <IonIcon icon={listOutline} aria-hidden='true' />
@@ -239,7 +244,7 @@ const SetlistPlay: React.FC = () => {
                     aria-current={index === current ? 'step' : undefined}
                     onClick={() => { jumpTo(item); setShowAll(false); }}
                   >
-                    <span className={item.isCue ? 'cue' : 'name'}>{item.name}</span>
+                    <span className={item.isPlaintext ? 'cue' : 'name'}>{item.name}</span>
                     {item.length > 0 && <span className='time'>{clock(item.length)}</span>}
                   </button>
                 </li>
@@ -247,8 +252,8 @@ const SetlistPlay: React.FC = () => {
             </ol>
           ) : step && (
             <>
-              <h1 className={`${size} ${step.isCue ? 'cueNow' : ''}`}>{step.name}</h1>
-              {step.notes && <p>{step.notes}</p>}
+              <h1 className={`${size} ${step.isPlaintext ? 'cueNow' : ''}`}>{step.name}</h1>
+              {notes && <p>{notes}</p>}
             </>
           )}
         </main>
@@ -274,18 +279,6 @@ const SetlistPlay: React.FC = () => {
       </div>
     </IonPage>
   );
-};
-
-const toStep = (item: SetlistItem, bits: Bit[]): Step => {
-  const bit = item.isPlaintext ? undefined : bits.find(({ id }) => id === item.bitID);
-  return {
-    id: item.id,
-    name: item.isPlaintext ? item.plaintext : bit?.title || '(deleted bit)',
-    notes: bit?.notes.trim() ?? '',
-    length: bit?.length ?? 0,
-    bitID: bit?.id,
-    isCue: item.isPlaintext,
-  };
 };
 
 export default SetlistPlay;

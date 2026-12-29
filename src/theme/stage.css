@@ -27,7 +27,7 @@ input[type='number'] { -moz-appearance: textfield; appearance: textfield; }
   padding: calc(20px + env(safe-area-inset-top)) 20px 14px;
   background: var(--ground);
 }
-.head h1, .titleInput {
+.head h1, .page .titleInput {
   flex: 1;
   min-width: 0;
   margin: 0;
@@ -59,7 +59,7 @@ input[type='number'] { -moz-appearance: textfield; appearance: textfield; }
 }
 .newButton ion-icon { font-size: 20px; }
 
-.page .big, .play .big {
+.page .big {
   width: 100%;
   min-height: 56px;
   padding: 0 18px;
@@ -172,7 +172,7 @@ input[type='number'] { -moz-appearance: textfield; appearance: textfield; }
 
 /* Editing */
 .field { display: block; padding: 14px 0 12px; border-top: 1px solid var(--line); }
-.field > span, .fieldLabel { display: block; margin-bottom: 4px; color: var(--muted); font-size: 14px; font-weight: 600; }
+.field > span { display: block; margin-bottom: 4px; color: var(--muted); font-size: 14px; font-weight: 600; }
 .page .field input, .page .field textarea, .page .field select {
   display: block;
   width: 100%;
@@ -185,7 +185,7 @@ input[type='number'] { -moz-appearance: textfield; appearance: textfield; }
 .field:focus-within { border-top-color: var(--accent); }
 .field:focus-within > span { color: var(--accent); }
 .page textarea { resize: none; overflow: hidden; display: block; width: 100%; }
-.page .titleInput { padding: 4px 0 14px; font: 700 46px/1 var(--title-font); outline: none; }
+.page .titleInput { padding: 4px 0 14px; outline: none; }
 .lengthInputs { display: flex; align-items: baseline; gap: 6px; }
 .page .field .lengthInputs input { width: 3ch; min-width: 40px; text-align: right; font: 700 26px/36px var(--title-font); color: var(--accent); }
 .saveError {
@@ -258,7 +258,6 @@ input[type='number'] { -moz-appearance: textfield; appearance: textfield; }
 .controls button:disabled { opacity: .4; }
 .play .restart { min-height: 48px; padding: 0 12px; color: var(--accent); font-weight: 600; }
 .play .jump { width: 100%; min-height: 60px; padding: 8px 0; display: flex; align-items: center; gap: 8px; }
-.jump .num { width: 28px; color: var(--muted); font-weight: 600; }
 .jump .name { flex: 1; font-size: 32px; }
 .jump .cue { flex: 1; font-size: 20px; color: var(--muted); }
 .jump.current .name, .jump.current .cue { color: var(--accent); }
@@ -286,13 +285,12 @@ ion-tab-button.tab-selected { font-weight: 700; }
 ion-alert, ion-action-sheet { --background: var(--surface); }
 ion-action-sheet .action-sheet-selected { font-weight: 700; color: var(--accent) !important; }
 ion-action-sheet .action-sheet-destructive { color: var(--alert) !important; }
+ion-action-sheet .action-sheet-title { color: var(--muted) !important; }
+ion-alert .alert-message { color: var(--text) !important; }
 
 @media (min-width: 700px) {
   .head, .page, .play, .saveError { width: 100%; max-width: 640px; margin-inline: auto; }
 }
-
-ion-alert .alert-message { color: var(--text) !important; }
-ion-action-sheet .action-sheet-title { color: var(--muted) !important; }
 
 /* Tags */
 .chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; }

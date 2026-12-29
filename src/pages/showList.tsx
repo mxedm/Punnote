@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
-import { IonContent, IonIcon, IonPage, useIonViewWillEnter } from '@ionic/react';
+import React from 'react';
+import { IonContent, IonIcon, IonPage } from '@ionic/react';
 import { play } from 'ionicons/icons';
 import { useHistory } from 'react-router-dom';
-import DatabaseService, { Bit, Setlist, SetlistItem, Show } from './DatabaseService';
-import { ListHead, ListTools, Stars } from '../components/ui';
-import { clock, plural, readDate, timeOfDay } from '../format';
+import { add, Show } from './database';
+import { entriesOf } from './setlists';
+import { useStored } from './useStored';
+import { ListHead, Stars, TITLE_SORTS, useListTools } from '../components/ui';
+import { clock, readDate, sum, timeOfDay, titleOf } from '../format';
 
-type Sort = 'date' | 'az' | 'za';
+const sorts = { date: { text: 'By date' }, ...TITLE_SORTS };
 
 const when = (show: Show) => readDate(show.showdate)?.getTime() ?? null;
 
@@ -14,38 +16,20 @@ const when = (show: Show) => readDate(show.showdate)?.getTime() ?? null;
 const STILL_ON = 6 * 60 * 60 * 1000;
 
 const ShowList: React.FC = () => {
-  const [shows, setShows] = useState<Show[] | null>(null);
-  const [setlists, setSetlists] = useState<Setlist[]>([]);
-  const [items, setItems] = useState<SetlistItem[]>([]);
-  const [bits, setBits] = useState<Bit[]>([]);
-  const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<Sort>('date');
-  const [withArchived, setWithArchived] = useState(false);
+  const { data } = useStored();
+  const { sort, searching, isListed, matches, tools, empty } = useListTools('show', sorts);
   const history = useHistory();
 
-  useIonViewWillEnter(() => {
-    DatabaseService.getShows().then(setShows);
-    DatabaseService.getSetlists().then(setSetlists);
-    DatabaseService.getSetlistItems().then(setItems);
-    DatabaseService.getBits().then(setBits);
-  });
+  const open = (id: number) => history.push(`/showEdit/${id}`);
 
   const addShow = async (title: string) => {
     const tonight = new Date();
     tonight.setHours(19, 0, 0, 0);
-    const show = {
-      id: Date.now(), title, venue: '', notes: '', showdate: tonight, setlength: 0, compensation: 0,
-      mediaurl: '', type: '', setlistID: 0, rating: 0, archive: false,
-    };
-    await DatabaseService.addShow(show as unknown as Show);
-    history.push(`/showEdit/${show.id}`);
+    open(await add('shows', { title, showdate: tonight.toISOString() }));
   };
 
-  const open = (show: Show) => history.push(`/showEdit/${show.id}`);
-
-  const all = (shows ?? []).filter(show => withArchived || !show.archive);
-  const term = search.trim().toLowerCase();
-  const shown = all.filter(show => [show.title, show.venue].some(text => text.toLowerCase().includes(term)));
+  const all = (data?.shows ?? []).filter(isListed);
+  const shown = all.filter(show => matches(show.title, show.venue));
 
   const cutoff = Date.now() - STILL_ON;
   const upcoming = shown
@@ -55,20 +39,20 @@ const ShowList: React.FC = () => {
     .filter(show => when(show) !== null && when(show)! < cutoff)
     .sort((a, b) => when(b)! - when(a)!);
   const undated = shown.filter(show => when(show) === null);
-  const next = term ? undefined : upcoming.find(show => !show.archive);
+  const next = searching ? undefined : upcoming.find(show => !show.archive);
 
   const row = (show: Show) => {
     const date = readDate(show.showdate);
     const thisYear = date?.getFullYear() === new Date().getFullYear();
     return (
       <li key={show.id}>
-        <button className='showRow' onClick={() => open(show)}>
+        <button className='showRow' onClick={() => open(show.id)}>
           <span className='day'>
             {date ? date.getDate() : '–'}
             {date && <small>{date.toLocaleDateString([], thisYear ? { month: 'short' } : { month: 'short', year: 'numeric' })}</small>}
           </span>
           <span>
-            <span className='showName'>{show.title || 'Untitled'}</span>
+            <span className='showName'>{titleOf(show)}</span>
             <span className='where'>{[show.venue, date && timeOfDay(date), show.archive && 'Archived'].filter(Boolean).join(', ')}</span>
           </span>
           <Stars rating={show.rating} />
@@ -86,27 +70,24 @@ const ShowList: React.FC = () => {
 
   const hero = (show: Show) => {
     const date = readDate(show.showdate)!;
-    const setlist = setlists.find(({ id }) => id === show.setlistID);
-    const length = items
-      .filter(item => setlist && item.setlistID === setlist.id)
-      .reduce((sum, item) => sum + (bits.find(bit => bit.id === item.bitID)?.length ?? 0), 0);
+    const setlist = data?.setlists.find(({ id }) => id === show.setlistID);
     return (
       <section className='hero' aria-label='Next show'>
-        <button className='heroOpen' onClick={() => open(show)}>
+        <button className='heroOpen' onClick={() => open(show.id)}>
           <span className='heroWhen'>
             {date.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}, {timeOfDay(date)}
           </span>
-          <span className='heroTitle'>{show.title || 'Untitled'}</span>
+          <span className='heroTitle'>{titleOf(show)}</span>
           <span className='heroVenue'>{show.venue}</span>
         </button>
-        {setlist ? (
+        {data && setlist ? (
           <button className='heroPlay' onClick={() => history.push(`/setlistPlay/${setlist.id}?show=${show.id}`)}>
             <IonIcon icon={play} aria-hidden='true' />
             <span>Play {setlist.title}</span>
-            <span>{clock(length)}</span>
+            <span>{clock(sum(entriesOf(setlist.id, data).map(entry => entry.length)))}</span>
           </button>
         ) : (
-          <button className='heroPlay' onClick={() => open(show)}><span>Choose a setlist</span></button>
+          <button className='heroPlay' onClick={() => open(show.id)}><span>Choose a setlist</span></button>
         )}
       </section>
     );
@@ -117,17 +98,7 @@ const ShowList: React.FC = () => {
       <ListHead title='Shows' noun='Show' onAdd={addShow} />
       <IonContent>
         <div className='page'>
-          <ListTools
-            search={search}
-            onSearch={setSearch}
-            placeholder={`Search ${plural(all.length, 'show')}`}
-            items={[
-              { text: 'By date', selected: sort === 'date', onPick: () => setSort('date') },
-              { text: 'Title, A to Z', selected: sort === 'az', onPick: () => setSort('az') },
-              { text: 'Title, Z to A', selected: sort === 'za', onPick: () => setSort('za') },
-              { text: withArchived ? 'Hide archived shows' : 'Show archived shows', onPick: () => setWithArchived(!withArchived) },
-            ]}
-          />
+          {tools(all.length)}
           {sort === 'date' ? (
             <>
               {next && hero(next)}
@@ -137,12 +108,10 @@ const ShowList: React.FC = () => {
             </>
           ) : (
             <ul className='rows'>
-              {[...shown].sort((a, b) => a.title.localeCompare(b.title) * (sort === 'az' ? 1 : -1)).map(row)}
+              {[...shown].sort(sorts[sort].compare).map(row)}
             </ul>
           )}
-          {shows && shown.length === 0 && (
-            <p className='empty'>{term ? `Nothing matches “${search.trim()}”.` : 'No shows yet. Add your next one with the yellow button.'}</p>
-          )}
+          {data && shown.length === 0 && empty('No shows yet. Add your next one with the yellow button.')}
         </div>
       </IonContent>
     </IonPage>

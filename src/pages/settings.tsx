@@ -1,47 +1,31 @@
-import { IonContent, IonPage, IonAlert, useIonViewWillEnter } from '@ionic/react';
+import { IonContent, IonPage, IonAlert } from '@ionic/react';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
-import DatabaseService from './DatabaseService';
-import { ParsedBackup, parseBackup } from './backup';
+import { getAll, replaceAll } from './database';
+import { BackupData, createBackup, ParsedBackup, parseBackup } from './backup';
+import { useStored } from './useStored';
 import React, { useState, useRef } from 'react';
 import { ListHead } from '../components/ui';
-import { plural } from '../format';
+import { inputDate, plural } from '../format';
 import { saveAs } from 'file-saver';
 import { Share } from '@capacitor/share';
 import { Capacitor } from '@capacitor/core';
 
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Unknown error.';
 
-const describe = (bits: number, setlists: number, shows: number) =>
-  `${plural(bits, 'bit')}, ${plural(setlists, 'setlist')} and ${plural(shows, 'show')}`;
+const describe = ({ bits, setlists, shows }: BackupData) =>
+  `${plural(bits.length, 'bit')}, ${plural(setlists.length, 'setlist')} and ${plural(shows.length, 'show')}`;
 
 const Settings: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [restoreStatus, setRestoreStatus] = useState<string | null>(null);
   const [pendingRestore, setPendingRestore] = useState<ParsedBackup | null>(null);
   const [restoreDone, setRestoreDone] = useState(false);
-  const [setlistCount, setSetlistCount] = useState<number>(0);
-  const [bitCount, setBitCount] = useState<number>(0);
-  const [showCount, setShowCount] = useState<number>(0);
-
-  const fetchCounts = async () => {
-    const setlists = await DatabaseService.getSetlists();
-    const bits = await DatabaseService.getBits();
-    const shows = await DatabaseService.getShows();
-    setSetlistCount(setlists.length);
-    setBitCount(bits.length);
-    setShowCount(shows.length);
-  };
-
-  useIonViewWillEnter(() => {
-    fetchCounts();
-  });
+  const { data, reload } = useStored();
 
   const downloadBackup = async () => {
-    const csv = await DatabaseService.exportDataToCSV();
-    const currentDate = new Date();
-    const formattedDate = currentDate.toISOString().split('T')[0]; // Formats to 'YYYY-MM-DD'
-    const fileName = `${formattedDate}--Punnote Backup.csv`;
-  
+    const csv = createBackup(await getAll());
+    const fileName = `${inputDate(new Date()).slice(0, 10)}--Punnote Backup.csv`;
+
     if (Capacitor.isNativePlatform()) {
       // Native device
       try {
@@ -51,19 +35,15 @@ const Settings: React.FC = () => {
           directory: Directory.Documents,
           encoding: Encoding.UTF8,
         });
-        
+
         await Share.share({
           title: fileName,
           text: 'Here is the backup of the data.',
-          url: result.uri, 
+          url: result.uri,
           dialogTitle: 'Share your backup or save it elsewhere',
         });
-      } catch (e) {
-        if (e instanceof Error) {
-          alert(`Unable to complete backup: ${e.message}`);
-        } else {
-          alert(`Unable to complete backup: Unknown error occurred`);
-        }
+      } catch (error) {
+        alert(`Unable to complete backup: ${errorMessage(error)}`);
       }
     } else {
       // Web browser
@@ -71,7 +51,6 @@ const Settings: React.FC = () => {
       saveAs(blob, fileName);
     }
   };
-  
 
   // Reads and checks the file first. Nothing is replaced until the person confirms.
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -80,7 +59,7 @@ const Settings: React.FC = () => {
     if (!file) return;
     try {
       const parsed = parseBackup(await file.text());
-      await fetchCounts();
+      await reload();
       setPendingRestore(parsed);
       setRestoreStatus(null);
     } catch (error) {
@@ -91,7 +70,7 @@ const Settings: React.FC = () => {
   const confirmRestore = async () => {
     if (!pendingRestore) return;
     try {
-      await DatabaseService.replaceAllData(pendingRestore.data);
+      await replaceAll(pendingRestore.data);
       setRestoreDone(true);
     } catch (error) {
       setRestoreStatus(`Restore failed: ${errorMessage(error)} Your previous data was kept.`);
@@ -120,11 +99,9 @@ const Settings: React.FC = () => {
             isOpen={pendingRestore !== null && !restoreDone}
             onDidDismiss={() => setPendingRestore(null)}
             header='Replace your data?'
-            message={pendingRestore ? `The file has ${describe(
-              pendingRestore.data.bits.length, pendingRestore.data.setlists.length, pendingRestore.data.shows.length
-            )}.${
+            message={pendingRestore && data ? `The file has ${describe(pendingRestore.data)}.${
               pendingRestore.skipped > 0 ? ` ${pendingRestore.skipped} rows could not be read and will be left out.` : ''
-            } This replaces the ${describe(bitCount, setlistCount, showCount)} on this device.` : ''}
+            } This replaces the ${describe(data)} on this device.` : ''}
             buttons={[
               { text: 'Cancel', role: 'cancel' },
               { text: 'Replace', handler: () => { confirmRestore(); } }
@@ -140,9 +117,9 @@ const Settings: React.FC = () => {
           />
           <h2>So far</h2>
           <dl className='stats'>
-            <div><dt>Bits</dt><dd>{bitCount}</dd></div>
-            <div><dt>Setlists</dt><dd>{setlistCount}</dd></div>
-            <div><dt>Shows</dt><dd>{showCount}</dd></div>
+            <div><dt>Bits</dt><dd>{data?.bits.length ?? 0}</dd></div>
+            <div><dt>Setlists</dt><dd>{data?.setlists.length ?? 0}</dd></div>
+            <div><dt>Shows</dt><dd>{data?.shows.length ?? 0}</dd></div>
           </dl>
           <h2>About</h2>
           <p>Punnote is an app. Duh. Use it for any performance. IDC. Do what you want.</p>

@@ -19,7 +19,14 @@ export const inputDate = (value: unknown): string => {
   return `${String(date.getFullYear()).padStart(4, '0')}-${two(date.getMonth() + 1)}-${two(date.getDate())}T${two(date.getHours())}:${two(date.getMinutes())}`;
 };
 
+/** Like "May 3, 2023". */
+export const shortDate = (date: Date): string => date.toLocaleDateString([], { dateStyle: 'medium' });
+
 export const timeOfDay = (date: Date): string =>
   date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 export const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
+export const sum = (numbers: number[]): number => numbers.reduce((total, n) => total + n, 0);
+
+export const titleOf = ({ title }: { title: string }): string => title || 'Untitled';

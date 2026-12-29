@@ -1,4 +1,4 @@
-import DatabaseService from './DatabaseService';
+import * as db from './database';
 import { lastAt, outingsOf } from './history';
 import { elapsed, moveTo, newRun, resume, secondsOn, start, stop } from './run';
 import { readTags } from './tags';
@@ -62,20 +62,20 @@ describe('stored data', () => {
   });
 
   test('a copied setlist has its own items', async () => {
-    const copy = await DatabaseService.copySetlist(10);
-    expect(await DatabaseService.getSetlist(copy)).toMatchObject({ title: 'Tight ten copy', goalLength: 10 });
-    await DatabaseService.removeSetlist(copy);
-    expect((await DatabaseService.getSetlistItems()).map(item => item.id)).toEqual([1, 2]);
+    const copy = await db.copySetlist(10);
+    expect((await db.getAll()).setlists[1]).toMatchObject({ id: copy, title: 'Tight ten copy', goalLength: 10 });
+    await db.remove('setlists', copy);
+    expect((await db.getAll()).setlistItems.map(item => item.id)).toEqual([1, 2]);
   });
 
   test('saving a run changes lengths only when asked, and deleting a bit deletes its plays', async () => {
     const run = [{ ...play(0, 1, 20, now.toISOString()) }];
-    await DatabaseService.addPlays(run, false);
-    expect((await DatabaseService.getBits()).map(b => b.length)).toEqual([60, 60]);
-    await DatabaseService.addPlays(run, true);
-    expect((await DatabaseService.getBits()).map(b => b.length)).toEqual([90, 60]);
-    expect((await DatabaseService.getPlays()).map(p => p.id)).toEqual([1, 2]);
-    await DatabaseService.removeBit(1);
-    expect(await DatabaseService.getPlays()).toEqual([]);
+    await db.addPlays(run, false);
+    expect((await db.getAll()).bits.map(b => b.length)).toEqual([60, 60]);
+    await db.addPlays(run, true);
+    expect((await db.getAll()).bits.map(b => b.length)).toEqual([90, 60]);
+    expect((await db.getAll()).plays.map(p => p.id)).toEqual([1, 2]);
+    await db.remove('bits', 1);
+    expect((await db.getAll()).plays).toEqual([]);
   });
 });

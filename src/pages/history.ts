@@ -1,4 +1,4 @@
-import type { Play, SetlistItem, Show } from './DatabaseService';
+import type { Play, SetlistItem, Show } from './database';
 import { readDate } from '../format';
 
 export interface Outing {

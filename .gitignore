@@ -31,9 +31,6 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# Optional eslint cache
-.eslintcache
-
 # To prevent accidentally comitting our backups
 *????-??-??--Punnote Backup*
 ios/App/App.xcodeproj/project.pbxproj
@@ -84,10 +81,6 @@ service-account*.json
 /ios/App/build/
 xcuserdata/
 DerivedData/
-
-# Cypress artifacts
-/cypress/videos/
-/cypress/screenshots/
 
 # Logs / caches
 *.log
