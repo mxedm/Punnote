@@ -1,8 +1,9 @@
 import { Redirect, Route } from 'react-router-dom';
 import { IonApp, IonRouterOutlet, setupIonicReact, IonTabs, IonTabBar, IonTabButton, IonIcon, IonLabel } from '@ionic/react';
-import { IonReactRouter } from '@ionic/react-router';
+import { IonReactHashRouter } from '@ionic/react-router';
 import { people, list, cube, settings  } from 'ionicons/icons';
 
+import UpdatePrompt from './components/UpdatePrompt';
 import Home from './pages/Home';
 import BitEdit from './pages/bitEdit';
 import BitList from './pages/bitList';
@@ -36,7 +37,8 @@ setupIonicReact();
 
 const App: React.FC = () => (
 <IonApp>
-    <IonReactRouter>
+    {/* Hash URLs keep reloads and deep links working on any static host. */}
+    <IonReactHashRouter>
       <IonTabs>
         <IonRouterOutlet>
           <Route path="/home" render={(props) => <Home key="/home" {...props} />} exact={true} />
@@ -70,7 +72,8 @@ const App: React.FC = () => (
           </IonTabButton>
         </IonTabBar>
       </IonTabs>
-    </IonReactRouter>
+    </IonReactHashRouter>
+    <UpdatePrompt />
   </IonApp>
 );
 
