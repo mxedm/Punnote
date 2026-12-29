@@ -8,11 +8,12 @@ import {
 import { starOutline, star } from 'ionicons/icons';
 import './bitEdit.css';
 import './standard.css';
-import DatabaseService from './DatabaseService';
+import DatabaseService, { Bit } from './DatabaseService';
+import { useAutosave, SaveStatus } from './useAutosave';
 
 const bitEdit: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const [bit, setBit] = useState(null);
+  const [bit, setBit] = useState<Bit | null>(null);
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [notes, setNotes] = useState('');
@@ -37,6 +38,8 @@ const bitEdit: React.FC = () => {
       const fetchedBits = await DatabaseService.getBits();
       const fetchedBit = fetchedBits.find(bit => bit.id === Number(id));
       if (fetchedBit) {
+        const { title, content, notes, length, rating, archive } = fetchedBit;
+        markLoaded({ title, content, notes, length, rating, archive });
         setBit(fetchedBit);
         setTitle(fetchedBit.title);
         setContent(fetchedBit.content); 
@@ -64,20 +67,12 @@ const bitEdit: React.FC = () => {
     }
   }, [title, content, notes]); 
 
-  const updateBit = async () => {
-    if (bit) {
-      const updatedBit = {
-        ...bit,
-        title,
-        content,
-        notes,
-        length,
-        rating,
-        archive,
-      };
-        await DatabaseService.editBit(updatedBit);
+  const { saveState, markLoaded } = useAutosave(
+    { title, content, notes, length, rating, archive },
+    async values => {
+      if (bit) await DatabaseService.editBit({ ...bit, ...values });
     }
-  };
+  );
 
   const renderRating = () => {
     let stars: JSX.Element[] = [];
@@ -193,12 +188,12 @@ const bitEdit: React.FC = () => {
                 </div>
               </div>
               <div className='buttonContainer'>
-                <IonButton shape='round' color='success' onClick={updateBit}>save</IonButton> {/* Save button */}
                 <IonButton shape='round' onClick={() => {
                   setInfoModal(true);
                 }}>info</IonButton>
                 <IonButton shape='round' color='warning' className='hidden' onClick={() => history.push('/bitList')}>Close</IonButton>
               </div>
+              <SaveStatus state={saveState} />
               <IonModal isOpen={infoModal} 
                 className=''>
               <div className='inputWrapper'>

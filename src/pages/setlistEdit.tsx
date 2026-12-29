@@ -10,6 +10,7 @@ import './standard.css';
 import { useParams, useHistory } from 'react-router-dom';
 import DatabaseService, { Setlist } from './DatabaseService';
 import { SetlistItem, Bit } from './DatabaseService';
+import { useAutosave, SaveStatus } from './useAutosave';
 
 const SetlistEdit: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -19,7 +20,7 @@ const SetlistEdit: React.FC = () => {
   const [bits, setBits] = useState<Bit[]>([]);
   const [showBitList, setShowBitList] = useState(false);
   const [title, setTitle] = useState('');
-  const [goalLength, setGoalLength] = useState(0)
+  const [goalLength, setGoalLength] = useState<number | string>(0);
   const [setlist, setSetlist] = useState<Setlist | null>(null);
   const [presentToast] = useIonToast();
   const [searchQuery, setSearchQuery] = useState('');
@@ -50,6 +51,7 @@ const SetlistEdit: React.FC = () => {
 
   const fetchSetlist = async () => {
     const fetchedSetlist = await DatabaseService.getSetlist(Number(id));
+    markLoaded({ title: fetchedSetlist.title, goalLength: fetchedSetlist.goalLength || 0 });
     setSetlist(fetchedSetlist);
     setTitle(fetchedSetlist?.title || '');
     setGoalLength(fetchedSetlist?.goalLength || 0); 
@@ -137,23 +139,18 @@ const SetlistEdit: React.FC = () => {
     history.push(`/SetlistPlay/${id}`);
   };
 
-  const updateSetlist = async () => {
-    if (setlist) {
-      const updatedSetlist = {
-        ...setlist,
-        title,
-        goalLength
-      };
-      await DatabaseService.editSetlist(updatedSetlist);
-      setSetlist(updatedSetlist); // Update the state
+  const { saveState, markLoaded } = useAutosave(
+    { title, goalLength: Number(goalLength) },
+    async values => {
+      if (setlist) await DatabaseService.editSetlist({ ...setlist, ...values });
     }
-  };
+  );
 
   return (
     <IonPage>
       <IonHeader>
         <IonToolbar>
-          <IonTitle>{setlist?.title || 'Setlist Edit' } </IonTitle>
+          <IonTitle>{title || 'Setlist Edit'}</IonTitle>
         </IonToolbar>
       </IonHeader>
       <IonContent fullscreen>
@@ -220,7 +217,7 @@ const SetlistEdit: React.FC = () => {
                   <IonButton onClick={() => removeSetlistItem(item.id)} color='danger' className='removeButton' shape='round'>
                     <IonIcon icon={closeCircle} />
                   </IonButton>
-                  {correspondingBit?.title || 'No title found'} ({isNaN(correspondingBit?.length) ? 'N/A' : formatTime(correspondingBit?.length)})
+                  {correspondingBit?.title || '(deleted bit)'} ({isNaN(correspondingBit?.length) ? 'N/A' : formatTime(correspondingBit?.length)})
                   <IonReorder slot='end' />
                 </IonItem>
               );
@@ -282,13 +279,6 @@ const SetlistEdit: React.FC = () => {
           </IonList>
         </div>
         <div className='buttonContainer'>
-          <IonButton
-            shape='round'
-            onClick={updateSetlist}
-            slot='start'
-          >
-            save
-          </IonButton>
           <IonButton 
             shape='round' 
             className='playButton' 
@@ -307,7 +297,7 @@ const SetlistEdit: React.FC = () => {
             add joke
           </IonButton>
         </div>
-          <p className='ion-text-center'>(List changes are automatically saved.)</p>
+          <SaveStatus state={saveState} />
       </div>
       </IonContent>
     </IonPage>

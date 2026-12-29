@@ -244,7 +244,7 @@ const bitList: React.FC = () => {
       <IonAlert
         isOpen={bitToDelete !== null}
         header={'Delete Bit'}
-        message={'Are you sure you want to delete this bit? This action cannot be undone.'}
+        message={'Are you sure you want to delete this bit? It will also be removed from any setlists. This action cannot be undone.'}
         buttons={[
           {
             text: 'Cancel',

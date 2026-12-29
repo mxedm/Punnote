@@ -1,31 +1,42 @@
 import { 
           IonContent, IonHeader, IonPage, IonTitle, 
-          IonToolbar, IonButton } from '@ionic/react';
+          IonToolbar, IonButton, IonAlert } from '@ionic/react';
 import './settings.css';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import DatabaseService from './DatabaseService';
+import { ParsedBackup, parseBackup } from './backup';
 import React, { useState, useRef, useEffect } from 'react';
 import { saveAs } from 'file-saver';
 import { Share } from '@capacitor/share';
+
+const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Unknown error.';
+
+const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
+const describe = (bits: number, setlists: number, shows: number) =>
+  `${count(bits, 'bit')}, ${count(setlists, 'setlist')} and ${count(shows, 'show')}`;
 
 const Settings: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
   const [restoreStatus, setRestoreStatus] = useState<string | null>(null);
+  const [pendingRestore, setPendingRestore] = useState<ParsedBackup | null>(null);
+  const [restoreDone, setRestoreDone] = useState(false);
   const [setlistCount, setSetlistCount] = useState<number>(0);
   const [bitCount, setBitCount] = useState<number>(0);
   const [showCount, setShowCount] = useState<number>(0);
 
+  const fetchCounts = async () => {
+    const setlists = await DatabaseService.getSetlists();
+    const bits = await DatabaseService.getBits();
+    const shows = await DatabaseService.getShows();
+    setSetlistCount(setlists.length);
+    setBitCount(bits.length);
+    setShowCount(shows.length);
+  };
+
   useEffect(() => {
-    const fetchData = async () => {
-      const setlists = await DatabaseService.getSetlists(); 
-      const bits = await DatabaseService.getBits(); 
-      const shows = await DatabaseService.getShows(); 
-      setSetlistCount(setlists.length);
-      setBitCount(bits.length);
-      setShowCount(shows.length);
-    };
-    fetchData();
+    fetchCounts();
   }, []);
 
   const downloadBackup = async () => {
@@ -65,22 +76,27 @@ const Settings: React.FC = () => {
   };
   
 
+  // Reads and checks the file first. Nothing is replaced until the person confirms.
   const handleRestore = async () => {
     const file = fileInputRef.current?.files?.[0];
-    if (file) {
-      setRestoreStatus('Uploading...');
-      const reader = new FileReader();
-      reader.onload = async (e) => {
-        try {
-          const csv = e.target?.result as string;
-          setRestoreStatus('Parsing...');
-          await DatabaseService.restoreDataFromCSV(csv); 
-          setRestoreStatus('Data restored successfully!');
-        } catch (error) {
-          setRestoreStatus(`Error: ${error.message}`);
-        }
-      };
-      reader.readAsText(file);
+    if (!file) return;
+    try {
+      const parsed = parseBackup(await file.text());
+      await fetchCounts();
+      setPendingRestore(parsed);
+      setRestoreStatus(null);
+    } catch (error) {
+      setRestoreStatus(`${errorMessage(error)} Nothing was changed.`);
+    }
+  };
+
+  const confirmRestore = async () => {
+    if (!pendingRestore) return;
+    try {
+      await DatabaseService.replaceAllData(pendingRestore.data);
+      setRestoreDone(true);
+    } catch (error) {
+      setRestoreStatus(`Restore failed: ${errorMessage(error)} Your previous data was kept.`);
     }
   };
 
@@ -92,6 +108,7 @@ const Settings: React.FC = () => {
     const file = event.target.files?.[0];
     if (file) {
       setSelectedFileName(file.name);
+      setRestoreStatus(null);
     }
   };
 
@@ -126,7 +143,7 @@ const Settings: React.FC = () => {
               ref={fileInputRef}
               className='hidden'
               onChange={handleFileChange}
-              accept='.csv' // Accept only CSV files
+              accept='.csv,text/csv,text/comma-separated-values' // Android goes by type, not extension
               style={{ display: 'none' }} // Ensure the input is not visible
             />
 
@@ -143,6 +160,28 @@ const Settings: React.FC = () => {
           <div className='statusLine'>
             {restoreStatus && <p>{restoreStatus}</p>} 
           </div>
+          <IonAlert
+            isOpen={pendingRestore !== null && !restoreDone}
+            onDidDismiss={() => setPendingRestore(null)}
+            header='Replace your data?'
+            message={pendingRestore ? `The file has ${describe(
+              pendingRestore.data.bits.length, pendingRestore.data.setlists.length, pendingRestore.data.shows.length
+            )}.${
+              pendingRestore.skipped > 0 ? ` ${pendingRestore.skipped} rows could not be read and will be left out.` : ''
+            } This replaces the ${describe(bitCount, setlistCount, showCount)} on this device.` : ''}
+            buttons={[
+              { text: 'Cancel', role: 'cancel' },
+              { text: 'Replace', handler: () => { confirmRestore(); } }
+            ]}
+          />
+          {/* Reload so that pages already open don't keep showing the old data */}
+          <IonAlert
+            isOpen={restoreDone}
+            backdropDismiss={false}
+            header='Data restored'
+            message='Your backup has been loaded.'
+            buttons={[{ text: 'OK', handler: () => window.location.reload() }]}
+          />
           <h3>Basic Stats</h3>          
             <p>Number of Setlists: {setlistCount}</p>
             <p>Number of Bits: {bitCount}</p>

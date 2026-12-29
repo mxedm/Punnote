@@ -23,6 +23,7 @@ const SetlistPlay: React.FC = () => {
   const [playing, setPlaying] = useState(false);
   const itemListRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef(null);
+  const scrollInterval = useRef<NodeJS.Timeout | null>(null);
 
   const fetchData = async (currentId: string) => {
     try {
@@ -43,6 +44,12 @@ const SetlistPlay: React.FC = () => {
     fetchData(id);
   }, [id]);
 
+  useEffect(() => () => {
+    if (timer) clearInterval(timer);
+  }, [timer]);
+
+  useEffect(() => () => stopScrolling(), []);
+
   useIonViewWillLeave(() => {
     allowSleep();
   });
@@ -55,18 +62,24 @@ const SetlistPlay: React.FC = () => {
     await KeepAwake.allowSleep();
   };
 
+  const stopScrolling = () => {
+    if (scrollInterval.current) {
+      clearInterval(scrollInterval.current);
+      scrollInterval.current = null;
+    }
+  };
+
   const resetTimer = () => {
     if (timer) {
       clearInterval(timer);
       setTimer(null);
     }
+    stopScrolling();
     setSeconds(0);
     allowSleep();
     //console.log('resetting timer');
     setPlaying(false);
   };
-
-  const scrollInterval = useRef<NodeJS.Timeout | null>(null);
 
   const startTimer = async () => {
     if (!timer) {
@@ -96,10 +109,7 @@ const SetlistPlay: React.FC = () => {
     } else {
       clearInterval(timer);
       setTimer(null);
-      if (scrollInterval.current) {
-        clearInterval(scrollInterval.current);
-        scrollInterval.current = null;
-      }
+      stopScrolling();
     }
     keepAwake();
     setPlaying(!timer);
@@ -134,11 +144,11 @@ const SetlistPlay: React.FC = () => {
               .map((item, index) => (
                 <IonItem key={item.id}>  {/* Move key here */}
                   <IonText color={item.isPlaintext ? 'success' : 'dark'}> <h2>
-                    { item.order }:&nbsp; 
+                    { index + 1 }:&nbsp; 
                     {item.isPlaintext ? 
                       item.plaintext 
                       : 
-                      `${bits.find(bit => bit.id === item.bitID)?.title} ${
+                      `${bits.find(bit => bit.id === item.bitID)?.title ?? '(deleted bit)'} ${
                         (bits.find(bit => bit.id === item.bitID)?.length > 0) 
                           ? `(${formatTime(bits.find(bit => bit.id === item.bitID)?.length)})` 
                           : ''

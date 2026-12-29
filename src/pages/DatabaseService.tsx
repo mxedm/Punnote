@@ -1,5 +1,7 @@
 import StorageService from './StorageService';
-import Papa from 'papaparse';
+import {
+  BackupData, createBackup, normalizeBit, normalizeSetlist, normalizeSetlistItem, normalizeShow
+} from './backup';
 
 export interface Bit {
   id: number;
@@ -56,7 +58,7 @@ class DatabaseService {
   private refreshListeners: Array<() => void> = [];
 
   async getBits(): Promise<Bit[]> {
-    return await StorageService.getObject('bits') || [];
+    return (await StorageService.getObject<any[]>('bits') || []).map(normalizeBit);
   }
 
   addRefreshListener(listener: () => void) {
@@ -83,99 +85,33 @@ class DatabaseService {
     await StorageService.setObject('shows', shows);
   };
 
-  exportDataToCSV = async (): Promise<string> => {
-    const bits = await this.getBits();
-    const setlists = await this.getSetlists(); 
-    const setlistItems = await this.getSetlistItems();
-    const shows = await this.getShows();
+  getAllData = async (): Promise<BackupData> => ({
+    bits: await this.getBits(),
+    setlists: await this.getSetlists(),
+    setlistItems: await this.getSetlistItems(),
+    shows: await this.getShows(),
+  });
 
-    const convertDate = (date) => {
-      return date instanceof Date ? date.toISOString() : date;
-    };
+  exportDataToCSV = async (): Promise<string> => createBackup(await this.getAllData());
 
-    const mapBit = (bit: Bit) => ({
-      id: bit.id,
-      title: bit.title,
-      content: bit.content,
-      notes: bit.notes,
-      length: bit.length,
-      rating: bit.rating,
-      archive: bit.archive,
-      created: convertDate(bit.created),
-      modified: convertDate(bit.modified),
-      revision: bit.revision,
-      type: 'bit'
-    });
-  
-    const mapSetlistItem = (item: SetlistItem) => ({
-      id: item.id,
-      order: item.order,
-      bitID: item.bitID,
-      plaintext: item.plaintext,
-      setlistID: item.setlistID,
-      isPlaintext: item.isPlaintext,
-      type: 'setlistItem'
-    });
-  
-    const mapSetlist = (setlist: Setlist) => ({
-      id: setlist.id,
-      title: setlist.title,
-      goalLength: setlist.goalLength,
-      archive: setlist.archive,
-      created: convertDate(setlist.created),
-      modified: convertDate(setlist.modified),
-      revision: setlist.revision,
-      type: 'setlist'
-    });
-  
-    const mapShow = (show: Show) => ({
-      id: show.id,
-      title: show.title,
-      venue: show.venue,
-      notes: show.notes,
-      showdate: convertDate(show.showdate),
-      setlength: show.setlength,
-      compensation: show.compensation,
-      mediaurl: show.mediaurl,
-      type: 'show',
-      setlistID: show.setlistID,
-      rating: show.rating,
-      archive: show.archive,
-      created: convertDate(show.created),
-      modified: convertDate(show.modified),
-      revision: show.revision
-    });
-  
-    const allData = [
-      ...bits.map(mapBit),
-      ...setlists.map(mapSetlist),
-      ...setlistItems.map(mapSetlistItem),
-      ...shows.map(mapShow)
-    ];
-  
-    const csv = Papa.unparse(allData, {
-      columns: ["id", "title", "content", "notes", "length", "rating", "archive", 
-                "created", "modified", "revision", "type", "order", "bitID", "plaintext", 
-                "setlistID", "isPlaintext", "goalLength", "venue", "showdate", 
-                "setlength", "compensation", "mediaurl", "type"]
-    });
-    return csv;
-  };  
-
-  restoreDataFromCSV = async (csv: string): Promise<void> => {
-    const parsedData = Papa.parse(csv, { header: true, dynamicTyping: true });
-  
-    const bits = parsedData.data.filter((item: any) => item.type === 'bit');
-    const setlists = parsedData.data.filter((item: any) => item.type === 'setlist');
-    const setlistItems = parsedData.data.filter((item: any) => item.type === 'setlistItem');
-    const shows = parsedData.data.filter((item: any) => item.type === 'show');
-  
-    await this.updateBits(bits);
-    await this.updateSetlists(setlists);
-    await this.updateSetlistItems(setlistItems);
-    await this.updateShows(shows);
+  /** Replaces everything on the device. If any part fails, the previous data is put back. */
+  replaceAllData = async (data: BackupData): Promise<void> => {
+    const previous = await this.getAllData();
+    try {
+      await this.writeAllData(data);
+    } catch (error) {
+      await this.writeAllData(previous);
+      throw error;
+    }
   };
-  
+
+  private writeAllData = async (data: BackupData): Promise<void> => {
+    await this.updateBits(data.bits);
+    await this.updateSetlists(data.setlists);
+    await this.updateSetlistItems(data.setlistItems);
+    await this.updateShows(data.shows);
+  };
+
   async refresh() {
     this.refreshListeners.forEach(listener => listener());
   }
@@ -268,15 +204,15 @@ class DatabaseService {
   }
 
   async getSetlists(): Promise<Setlist[]> {
-    return await StorageService.getObject('setlists') || [];
+    return (await StorageService.getObject<any[]>('setlists') || []).map(normalizeSetlist);
   }
 
   async getSetlistItems(): Promise<SetlistItem[]> {
-    return await StorageService.getObject('setlistItems') || [];
+    return (await StorageService.getObject<any[]>('setlistItems') || []).map(normalizeSetlistItem);
   }
 
   async getShows(): Promise<Show[]> {
-    return await StorageService.getObject('shows') || [];
+    return (await StorageService.getObject<any[]>('shows') || []).map(normalizeShow);
   }
 
   async removeSetlist(id: number): Promise<void> {
@@ -293,7 +229,7 @@ class DatabaseService {
     bits = bits.filter(bit => bit.id !== bitId);
     await StorageService.setObject('bits', bits);
     let setlistItems = await this.getSetlistItems();
-    setlistItems = setlistItems.filter(item => item.bitId !== bitId);
+    setlistItems = setlistItems.filter(item => item.bitID !== bitId);
     await StorageService.setObject('setlistItems', setlistItems);
   }
 

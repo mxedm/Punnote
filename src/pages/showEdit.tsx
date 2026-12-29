@@ -6,18 +6,19 @@ import {  IonContent, IonIcon, IonHeader, IonPage,
 import { starOutline, star, calendar, playCircle } from 'ionicons/icons';
 import './showEdit.css';
 import { useParams, useHistory } from 'react-router-dom';
-import DatabaseService from './DatabaseService';
+import DatabaseService, { Show } from './DatabaseService';
+import { useAutosave, SaveStatus } from './useAutosave';
 import { useEffect, useState } from 'react';
 
 const ShowEdit: React.FC = () => {
   const { id } = useParams<{id: string}>(); 
-  const [show, setShow] = useState(null); 
+  const [show, setShow] = useState<Show | null>(null); 
   const [title, setTitle] = useState('');
   const [venue, setVenue] = useState('');
   const [notes, setNotes] = useState('');
   const [showdate, setShowDate] = useState(''); 
-  const [setlength, setSetLength] = useState(0);
-  const [compensation, setCompensation] = useState(0);
+  const [setlength, setSetLength] = useState<number | string>(0);
+  const [compensation, setCompensation] = useState<number | string>(0);
   const [mediaurl, setMediaURL] = useState('');
   const [type, setType] = useState('');
   const [setlistID, setSetlistID] = useState(0);
@@ -39,6 +40,14 @@ const ShowEdit: React.FC = () => {
       const fetchedShows = await DatabaseService.getShows();
       const fetchedShow = fetchedShows.find(show => show.id === Number(id)); 
       if (fetchedShow) {
+        const {
+          title, venue, notes, showdate, setlength, compensation,
+          mediaurl, type, setlistID, rating, archive
+        } = fetchedShow;
+        markLoaded({
+          title, venue, notes, showdate: String(showdate), setlength, compensation,
+          mediaurl, type, setlistID, rating, archive
+        });
         setShow(fetchedShow);
         setTitle(fetchedShow.title);
         setVenue(fetchedShow.venue);
@@ -90,28 +99,17 @@ const ShowEdit: React.FC = () => {
     history.push(`/SetlistPlay/${setlistId}`); 
   };
 
-  const updateShow = async () => {
-    if (show) {
-      const updatedShow = {
-        ...show,
-        title,
-        venue,
-        notes,
-        showdate,
-        setlength,
-        compensation,
-        mediaurl,
-        type,
-        setlistID,
-        archive, 
-        rating,
-        created,
-        modified,
-        revision
-      };
-      await DatabaseService.editShow(updatedShow);
+  const { saveState, markLoaded } = useAutosave(
+    {
+      title, venue, notes, showdate, setlength: Number(setlength), compensation: Number(compensation),
+      mediaurl, type, setlistID, rating, archive
+    },
+    async values => {
+      if (show) await DatabaseService.editShow({
+        ...show, ...values, showdate: values.showdate as unknown as Date
+      });
     }
-  };  
+  );
 
   const goToSetlistPlay = () => {
     history.push(`/SetlistPlay/${setlistID}`);
@@ -300,12 +298,12 @@ const ShowEdit: React.FC = () => {
               </div>
             </div>
             <div className='buttonContainer'>
-              <IonButton shape='round' color='success' onClick={updateShow}>save</IonButton>
               <IonButton shape='round' onClick={() => {
                   setInfoModal(true);
               }}>info</IonButton>
               <IonButton shape='round' className='hidden' color='warning' onClick={() => history.push('/showList')}>Close</IonButton>
             </div>
+            <SaveStatus state={saveState} />
             <IonModal isOpen={showModal} 
                 className='my-datetime-class'>
               <div className='datePickerModal'>
