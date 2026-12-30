@@ -11,12 +11,6 @@
 # production
 /build
 
-# big files
-/caches
-/native
-/wrapper
-/daemon
-
 # misc
 .DS_Store
 .env.local
@@ -33,7 +27,6 @@ yarn-error.log*
 
 # To prevent accidentally comitting our backups
 *????-??-??--Punnote Backup*
-ios/App/App.xcodeproj/project.pbxproj
 
 # --- Safety net additions ---
 
@@ -66,21 +59,8 @@ credentials*.json
 service-account*.json
 
 # Build output / archives
-*.apk
-*.aab
-*.ipa
-*.xcarchive
 *.zip
 *.tgz
-
-# Native build dirs and local config
-/android/local.properties
-/android/.gradle/
-/android/app/build/
-/ios/App/Pods/
-/ios/App/build/
-xcuserdata/
-DerivedData/
 
 # Logs / caches
 *.log

@@ -1,5 +1,4 @@
 import { IonContent, IonPage, IonAlert } from '@ionic/react';
-import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { getAll, replaceAll } from './database';
 import { BackupData, createBackup, ParsedBackup, parseBackup } from './backup';
 import { useStored } from './useStored';
@@ -7,8 +6,6 @@ import React, { useState, useRef } from 'react';
 import { ListHead } from '../components/ui';
 import { inputDate, plural } from '../format';
 import { saveAs } from 'file-saver';
-import { Share } from '@capacitor/share';
-import { Capacitor } from '@capacitor/core';
 
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Unknown error.';
 
@@ -26,30 +23,7 @@ const Settings: React.FC = () => {
     const csv = createBackup(await getAll());
     const fileName = `${inputDate(new Date()).slice(0, 10)}--Punnote Backup.csv`;
 
-    if (Capacitor.isNativePlatform()) {
-      // Native device
-      try {
-        const result = await Filesystem.writeFile({
-          path: fileName,
-          data: csv,
-          directory: Directory.Documents,
-          encoding: Encoding.UTF8,
-        });
-
-        await Share.share({
-          title: fileName,
-          text: 'Here is the backup of the data.',
-          url: result.uri,
-          dialogTitle: 'Share your backup or save it elsewhere',
-        });
-      } catch (error) {
-        alert(`Unable to complete backup: ${errorMessage(error)}`);
-      }
-    } else {
-      // Web browser
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-      saveAs(blob, fileName);
-    }
+    saveAs(new Blob([csv], { type: 'text/csv;charset=utf-8' }), fileName);
   };
 
   // Reads and checks the file first. Nothing is replaced until the person confirms.

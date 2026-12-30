@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { IonIcon, IonPage, useIonViewWillEnter, useIonViewWillLeave } from '@ionic/react';
 import { chevronBack, chevronForward, close, listOutline, pause, play } from 'ionicons/icons';
 import { useLocation, useParams } from 'react-router-dom';
-import { KeepAwake } from '@capacitor-community/keep-awake';
 import { addPlays, getAll, Setlist, Show } from './database';
 import { entriesOf, SetEntry } from './setlists';
 import { readStored, store } from './storage';
@@ -10,9 +9,11 @@ import { elapsed, moveTo, newRun, resume, Run, secondsOn, SKIPPED_UNDER, start, 
 import { TimeBar, useBack } from '../components/ui';
 import { clock, readDate } from '../format';
 
-// Not every browser can hold the screen on. The set still plays without it.
-const keepScreenOn = (on: boolean) => {
-  (on ? KeepAwake.keepAwake() : KeepAwake.allowSleep()).catch(() => undefined);
+/** Keeps the screen on until the returned function is called. Not every browser can; the set still plays. */
+const keepScreenOn = () => {
+  const lock = navigator.wakeLock?.request('screen');
+  lock?.catch(() => undefined);
+  return () => { lock?.then(held => held.release()).catch(() => undefined); };
 };
 
 const HALF_DAY = 12 * 60 * 60 * 1000;
@@ -31,6 +32,7 @@ const SetlistPlay: React.FC = () => {
   const [showAll, setShowAll] = useState(false);
   const [finished, setFinished] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
+  const letSleep = useRef(() => {});
   const stageRef = useRef<HTMLDivElement>(null);
   const back = useBack(`/setlistEdit/${id}`);
 
@@ -85,16 +87,20 @@ const SetlistPlay: React.FC = () => {
   // The browser drops the lock whenever the app is hidden, so ask again on return.
   useEffect(() => {
     if (!running) return;
-    const hold = () => { if (document.visibilityState === 'visible') keepScreenOn(true); };
+    const hold = () => {
+      if (document.visibilityState !== 'visible') return;
+      letSleep.current();
+      letSleep.current = keepScreenOn();
+    };
     hold();
     document.addEventListener('visibilitychange', hold);
     return () => {
       document.removeEventListener('visibilitychange', hold);
-      keepScreenOn(false);
+      letSleep.current();
     };
   }, [running]);
 
-  useIonViewWillLeave(() => keepScreenOn(false));
+  useIonViewWillLeave(() => letSleep.current());
 
   useEffect(() => { stageRef.current?.scrollTo?.(0, 0); }, [run?.current, showAll, finished]);
 
