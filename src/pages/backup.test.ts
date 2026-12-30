@@ -1,8 +1,8 @@
-import DatabaseService from './DatabaseService';
+import * as db from './database';
 import { createBackup, parseBackup } from './backup';
 
 const when = '2024-01-01T19:00:00.000Z';
-const stamps = { archive: false, created: when as any, modified: when as any, revision: 2 };
+const stamps = { archive: false, created: when, modified: when, revision: 2 };
 const data = {
   bits: [
     { id: 1, title: '1984', content: 'He said, "hi"\nthen left;\ttrue', notes: '007', length: 90, rating: 3, tags: ['clean', 'crowd work'], ...stamps },
@@ -14,7 +14,7 @@ const data = {
     { id: 2, order: 2, bitID: undefined, plaintext: '42', setlistID: 10, isPlaintext: true },
   ],
   shows: [{
-    id: 20, title: 'Mic night', venue: 'Bar', notes: '', showdate: when as any, setlength: 5, compensation: 20,
+    id: 20, title: 'Mic night', venue: 'Bar', notes: '', showdate: when, setlength: 5, compensation: 20,
     mediaurl: '', type: 'Showcase', setlistID: 10, rating: 4, ...stamps,
   }],
   plays: [{ id: 1, bitID: 1, setlistID: 10, showID: 20, title: 'Mic night', venue: 'Bar', date: when, seconds: 97 }],
@@ -62,28 +62,28 @@ test.each([
 });
 
 test('a failed restore puts the previous data back', async () => {
-  await DatabaseService.replaceAllData(data);
-  const updateShows = DatabaseService.updateShows;
-  let calls = 0;
-  DatabaseService.updateShows = async shows => {
-    if (calls++ === 0) throw new Error('full');
-    return updateShows(shows);
-  };
-  try {
-    await expect(DatabaseService.replaceAllData(parseBackup(legacy).data)).rejects.toThrow('full');
-  } finally {
-    DatabaseService.updateShows = updateShows;
-  }
-  expect(await DatabaseService.getAllData()).toEqual(data);
+  await db.replaceAll(data);
+  const roomy = 'x'.repeat(3_000_000);
+  const tooBig = { ...parseBackup(legacy).data, shows: [{ ...data.shows[0], notes: roomy + roomy }] };
+  await expect(db.replaceAll(tooBig)).rejects.toThrow();
+  expect(await db.getAll()).toEqual(data);
+});
+
+test('a restore only has to fit once the old data is gone', async () => {
+  // Each fits on the device alone, but the old bits and the new shows do not fit together.
+  const big = 'x'.repeat(3_000_000);
+  await db.replaceAll({ ...data, bits: [{ ...data.bits[0], content: big }] });
+  await db.replaceAll({ ...data, bits: [], shows: [{ ...data.shows[0], notes: big }] });
+  expect((await db.getAll()).shows[0].notes).toHaveLength(big.length);
 });
 
 test('repairs data damaged by an earlier restore', async () => {
   localStorage.setItem('bits', JSON.stringify([{ id: 1, title: 1984, notes: null, created: null }]));
-  expect((await DatabaseService.getBits())[0]).toMatchObject({ title: '1984', notes: '', created: '' });
+  expect((await db.getAll()).bits[0]).toMatchObject({ title: '1984', notes: '', created: '' });
 });
 
 test('deleting a bit removes it from setlists', async () => {
-  await DatabaseService.replaceAllData(data);
-  await DatabaseService.removeBit(1);
-  expect((await DatabaseService.getSetlistItems()).map(item => item.id)).toEqual([2]);
+  await db.replaceAll(data);
+  await db.remove('bits', 1);
+  expect((await db.getAll()).setlistItems.map(item => item.id)).toEqual([2]);
 });

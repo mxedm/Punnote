@@ -1,4 +1,4 @@
-import type { Bit } from './DatabaseService';
+import type { Bit } from './database';
 
 /** Reads tags from a list, or from the comma-separated text used in backups. */
 export const readTags = (value: unknown): string[] => {
@@ -16,3 +16,7 @@ export const allTags = (bits: Bit[]): string[] =>
 
 export const hasTags = (bit: Bit, wanted: string[]): boolean =>
   wanted.every(tag => bit.tags.some(own => own.toLowerCase() === tag.toLowerCase()));
+
+/** Adds a tag to a list, or takes it out if it is already there. */
+export const toggleTag = (tags: string[], tag: string): string[] =>
+  tags.includes(tag) ? tags.filter(other => other !== tag) : [...tags, tag];
