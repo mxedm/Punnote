@@ -4,7 +4,7 @@ import { BackupData, createBackup, ParsedBackup, parseBackup } from './backup';
 import { useStored } from './useStored';
 import React, { useState, useRef } from 'react';
 import { ListHead } from '../components/ui';
-import { inputDate, plural } from '../format';
+import { fileDate, plural } from '../format';
 import { saveAs } from 'file-saver';
 
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Unknown error.';
@@ -21,7 +21,7 @@ const Settings: React.FC = () => {
 
   const downloadBackup = async () => {
     const csv = createBackup(await getAll());
-    const fileName = `${inputDate(new Date()).slice(0, 10)}--Punnote Backup.csv`;
+    const fileName = `${fileDate(new Date())}--Punnote Backup.csv`;
 
     saveAs(new Blob([csv], { type: 'text/csv;charset=utf-8' }), fileName);
   };
@@ -59,7 +59,7 @@ const Settings: React.FC = () => {
           <h2>Backup</h2>
           <p>Your jokes live only on this device. Save a backup file regularly, and keep it somewhere else.</p>
           <button className='big' onClick={downloadBackup}>Save a backup</button>
-          <p>Loading a backup replaces what's here. You'll be asked first.</p>
+          <p>Loading a backup replaces what's here. You'll be asked first. Recordings are too big for the backup, and loading one leaves them alone. Save them one at a time from Recordings.</p>
           <button className='quiet' onClick={() => fileInputRef.current?.click()}>Load a backup</button>
           <input
             type='file'

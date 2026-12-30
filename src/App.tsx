@@ -1,12 +1,14 @@
 import { Redirect, Route, useLocation } from 'react-router-dom';
 import { IonApp, IonRouterOutlet, setupIonicReact, IonTabs, IonTabBar, IonTabButton, IonIcon, IonLabel } from '@ionic/react';
 import { IonReactHashRouter } from '@ionic/react-router';
-import { calendarOutline, chatboxOutline, listOutline, optionsOutline } from 'ionicons/icons';
+import { calendarOutline, chatboxOutline, listOutline, micOutline, optionsOutline } from 'ionicons/icons';
 
 import UpdatePrompt from './components/UpdatePrompt';
 import Home from './pages/Home';
 import BitEdit from './pages/bitEdit';
 import BitList from './pages/bitList';
+import RecordingList from './pages/recordingList';
+import RecordingPlay from './pages/recordingPlay';
 import SetlistEdit from './pages/setlistEdit';
 import SetlistPlay from './pages/setlistPlay';
 import SetlistList from './pages/setlistList';
@@ -40,6 +42,7 @@ const TABS = [
   { tab: 'showList', icon: calendarOutline, label: 'Shows' },
   { tab: 'setlistList', icon: listOutline, label: 'Setlists' },
   { tab: 'bitList', icon: chatboxOutline, label: 'Bits' },
+  { tab: 'recordingList', icon: micOutline, label: 'Recordings' },
   { tab: 'settings', icon: optionsOutline, label: 'Settings' },
 ];
 
@@ -51,6 +54,8 @@ const Screens: React.FC = () => {
         <Route path="/home" component={Home} exact />
         <Route path="/bitEdit/:id" component={BitEdit} exact />
         <Route path="/bitList" component={BitList} exact />
+        <Route path="/recordingList" component={RecordingList} exact />
+        <Route path="/recording/:id" component={RecordingPlay} exact />
         <Route path="/setlistEdit/:id" component={SetlistEdit} exact />
         <Route path="/setlistList" component={SetlistList} exact />
         <Route path="/setlistPlay/:id" component={SetlistPlay} exact />

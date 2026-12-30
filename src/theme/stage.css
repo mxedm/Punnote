@@ -338,3 +338,19 @@ ion-alert .alert-message { color: var(--text) !important; }
 .summary input[type='checkbox'] { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--accent); }
 .controls.two { grid-template-columns: 1fr 1fr; }
 .play .controls.two button { font-size: 20px; font-weight: 700; }
+
+/* Recording */
+.page h1.titleInput + .empty { margin: 0 0 12px; }
+.recorder { flex: none; }
+.page .recorder button, .play .recorder button { display: flex; align-items: center; gap: 8px; min-height: 48px; font-weight: 600; }
+.play .recorder button { color: var(--muted); }
+.page .recorder .on, .play .recorder .on { color: var(--alert); }
+.recorder ion-icon { font-size: 22px; }
+.recorder .time { color: inherit; font-variant-numeric: tabular-nums; }
+.recorder p { margin: 0 0 8px; color: var(--alert); font-weight: 500; line-height: 1.35; }
+.page .scrubber { display: block; width: 100%; height: 48px; accent-color: var(--accent); }
+.marks { margin-top: 20px; border-bottom: 1px solid var(--line); }
+.marks .current .name { color: var(--accent); }
+.page .scrubber + .rowLine { margin-bottom: 16px; }
+.page .big + .pair, .marks + .pair { margin-top: 20px; }
+.summary p { font-size: 17px; }

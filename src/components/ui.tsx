@@ -1,7 +1,8 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { IonActionSheet, IonAlert, IonHeader, IonIcon, useIonRouter } from '@ionic/react';
-import { add, chevronBack, ellipsisVertical, filterOutline, play, searchOutline, star, starOutline } from 'ionicons/icons';
+import { add, chevronBack, ellipsisVertical, filterOutline, mic, play, searchOutline, star, starOutline, stop as stopIcon } from 'ionicons/icons';
 import type { Item } from '../pages/database';
+import type { About, Recorder } from '../pages/recorder';
 import { toggleTag } from '../pages/tags';
 import { clock, plural, readDate, shortDate, sum, titleOf } from '../format';
 
@@ -63,7 +64,7 @@ export const AskText: React.FC<{
 /** The top of an edit page, with the menu for archiving and deleting what is on it. */
 export const EditHead: React.FC<{
   noun: string;
-  item: Item | null;
+  item: Pick<Item, 'title'> & Partial<Item> | null;
   backTo: string;
   saveError: string | null;
   options?: MenuItem[];
@@ -134,9 +135,10 @@ export const Menu: React.FC<{ isOpen: boolean; onClose: () => void; header?: str
     />
   );
 
-/** "Created 3 May 2023. Last changed 4 May 2023. 12 edits." */
-const historyLine = (item: Item): string => {
-  const day = (value: string) => {
+/** "Created 3 May 2023. Last changed 4 May 2023. 12 edits." Nothing for what can't be edited. */
+const historyLine = (item: Partial<Item>): string | undefined => {
+  if (item.revision === undefined) return undefined;
+  const day = (value?: string) => {
     const date = readDate(value);
     return date ? shortDate(date) : 'unknown';
   };
@@ -216,6 +218,27 @@ export const Length: React.FC<{ seconds: number }> = ({ seconds }) => seconds > 
 export const PlayButton: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement>> = props => (
   <button className='big' {...props}><IonIcon icon={play} aria-hidden='true' />Play set</button>
 );
+
+/** Starts and stops a recording, and says how it is going. */
+export const RecordButton: React.FC<{ recorder: Recorder; about: About; children: string }> = ({ recorder, about, children }) => {
+  const { since, problem, start, stop } = recorder;
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    if (since === null) return;
+    setNow(Date.now());
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, [since]);
+  return (
+    <div className='recorder'>
+      <button className={since === null ? '' : 'on'} onClick={() => (since === null ? start(about) : stop())}>
+        <IonIcon icon={since === null ? mic : stopIcon} aria-hidden='true' />
+        {since === null ? children : <>Stop recording<span className='time'>{clock((now - since) / 1000)}</span></>}
+      </button>
+      {problem && <p role='alert'>{problem}</p>}
+    </div>
+  );
+};
 
 const STARS = [1, 2, 3, 4, 5];
 
