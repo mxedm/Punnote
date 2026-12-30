@@ -1,11 +1,14 @@
-import { Redirect, Route } from 'react-router-dom';
+import { Redirect, Route, useLocation } from 'react-router-dom';
 import { IonApp, IonRouterOutlet, setupIonicReact, IonTabs, IonTabBar, IonTabButton, IonIcon, IonLabel } from '@ionic/react';
-import { IonReactRouter } from '@ionic/react-router';
-import { people, list, cube, settings  } from 'ionicons/icons';
+import { IonReactHashRouter } from '@ionic/react-router';
+import { calendarOutline, chatboxOutline, listOutline, micOutline, optionsOutline } from 'ionicons/icons';
 
+import UpdatePrompt from './components/UpdatePrompt';
 import Home from './pages/Home';
 import BitEdit from './pages/bitEdit';
 import BitList from './pages/bitList';
+import RecordingList from './pages/recordingList';
+import RecordingPlay from './pages/recordingPlay';
 import SetlistEdit from './pages/setlistEdit';
 import SetlistPlay from './pages/setlistPlay';
 import SetlistList from './pages/setlistList';
@@ -21,56 +24,67 @@ import '@ionic/react/css/normalize.css';
 import '@ionic/react/css/structure.css';
 import '@ionic/react/css/typography.css';
 
-/* Optional CSS utils that can be commented out */
-import '@ionic/react/css/padding.css';
-import '@ionic/react/css/float-elements.css';
-import '@ionic/react/css/text-alignment.css';
-import '@ionic/react/css/text-transformation.css';
-import '@ionic/react/css/flex-utils.css';
-import '@ionic/react/css/display.css';
+/* Fonts, bundled so they work offline */
+import '@fontsource/barlow/latin-400.css';
+import '@fontsource/barlow/latin-500.css';
+import '@fontsource/barlow/latin-600.css';
+import '@fontsource/barlow/latin-700.css';
+import '@fontsource/barlow-condensed/latin-600.css';
+import '@fontsource/barlow-condensed/latin-700.css';
 
-/* Theme variables */
 import './theme/variables.css';
+import './theme/stage.css';
 
-setupIonicReact();
+// One look on every phone.
+setupIonicReact({ mode: 'md' });
+
+const TABS = [
+  { tab: 'showList', icon: calendarOutline, label: 'Shows' },
+  { tab: 'setlistList', icon: listOutline, label: 'Setlists' },
+  { tab: 'bitList', icon: chatboxOutline, label: 'Bits' },
+  { tab: 'recordingList', icon: micOutline, label: 'Recordings' },
+  { tab: 'settings', icon: optionsOutline, label: 'Settings' },
+];
+
+const Screens: React.FC = () => {
+  const onStage = /^\/setlistPlay\//i.test(useLocation().pathname);
+  return (
+    <IonTabs>
+      <IonRouterOutlet>
+        <Route path="/home" component={Home} exact />
+        <Route path="/bitEdit/:id" component={BitEdit} exact />
+        <Route path="/bitList" component={BitList} exact />
+        <Route path="/recordingList" component={RecordingList} exact />
+        <Route path="/recording/:id" component={RecordingPlay} exact />
+        <Route path="/setlistEdit/:id" component={SetlistEdit} exact />
+        <Route path="/setlistList" component={SetlistList} exact />
+        <Route path="/setlistPlay/:id" component={SetlistPlay} exact />
+        <Route path="/showEdit/:id" component={ShowEdit} exact />
+        <Route path="/showList" component={ShowList} exact />
+        <Route path="/settings" component={Settings} exact />
+        <Route path="/" render={() => <Redirect to="/home" />} exact />
+      </IonRouterOutlet>
+
+      {/* Nothing to hit by accident on stage */}
+      <IonTabBar slot="bottom" style={onStage ? { display: 'none' } : undefined}>
+        {TABS.map(({ tab, icon, label }) => (
+          <IonTabButton key={tab} tab={tab} href={`/${tab}`}>
+            <IonIcon icon={icon} />
+            <IonLabel>{label}</IonLabel>
+          </IonTabButton>
+        ))}
+      </IonTabBar>
+    </IonTabs>
+  );
+};
 
 const App: React.FC = () => (
-<IonApp>
-    <IonReactRouter>
-      <IonTabs>
-        <IonRouterOutlet>
-          <Route path="/home" render={(props) => <Home key="/home" {...props} />} exact={true} />
-          <Route path="/bitEdit/:id" render={(props) => <BitEdit key="/bitEdit/:id" {...props} />} exact={true} />
-          <Route path="/bitList" render={(props) => <BitList key="/bitList" {...props} />} exact={true} />
-          <Route path="/setlistEdit/:id" render={(props) => <SetlistEdit key="/setlistEdit/:id" {...props} />} exact={true} />
-          <Route path="/setlistList" render={(props) => <SetlistList key="/setlistList" {...props} />} exact={true} />
-          <Route path="/setlistPlay/:id" render={(props) => <SetlistPlay key="/setlistPlay/:id" {...props} />} exact={true} />
-          <Route path="/showEdit/:id" render={(props) => <ShowEdit key="/showEdit/:id" {...props} />} exact={true} />
-          <Route path="/showList" render={(props) => <ShowList key="/showList" {...props} />} exact={true} />
-          <Route path="/settings" render={(props) => <Settings key="/settings" {...props} />} exact={true} />
-          <Route path="/" render={() => <Redirect to="/home" />} exact={true} />
-        </IonRouterOutlet>
-
-        <IonTabBar slot="bottom">
-          <IonTabButton tab="showList" href="/showList">
-            <IonIcon icon={people} />
-            <IonLabel>Shows</IonLabel>
-          </IonTabButton>
-          <IonTabButton tab="setlistList" href="/setlistList">
-            <IonIcon icon={list} />
-            <IonLabel>Setlists</IonLabel>
-          </IonTabButton>
-          <IonTabButton tab="bitList" href="/bitList">
-            <IonIcon icon={cube} />
-            <IonLabel>Bits</IonLabel>
-          </IonTabButton>
-          <IonTabButton tab="settings" href="/settings">
-            <IonIcon icon={settings} />
-            <IonLabel>Settings</IonLabel>
-          </IonTabButton>
-        </IonTabBar>
-      </IonTabs>
-    </IonReactRouter>
+  <IonApp>
+    {/* Hash URLs keep reloads and deep links working on any static host. */}
+    <IonReactHashRouter>
+      <Screens />
+    </IonReactHashRouter>
+    <UpdatePrompt />
   </IonApp>
 );
 

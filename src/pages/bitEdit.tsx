@@ -1,244 +1,108 @@
-import React, { useEffect, useState, useRef } from 'react';
-import { useParams, useHistory } from 'react-router-dom';
-import {
-          IonContent, IonHeader, IonIcon, IonPage, IonTitle,
-          IonToolbar, IonButton, IonSegmentButton, IonSegment,
-          IonLabel, IonModal, IonText
-} from '@ionic/react';
-import { starOutline, star } from 'ionicons/icons';
-import './bitEdit.css';
-import './standard.css';
-import DatabaseService from './DatabaseService';
+import React, { useState } from 'react';
+import { IonContent, IonIcon, IonPage } from '@ionic/react';
+import { add } from 'ionicons/icons';
+import { remove } from './database';
+import { useItem } from './useStored';
+import { outingsOf } from './history';
+import { RecordingRows, useRecordings } from './recordingList';
+import { useRecorder } from './recorder';
+import { useScreenOn } from './useScreenOn';
+import { allTags, readTags } from './tags';
+import { clock, shortDate, titleOf } from '../format';
+import { AskText, EditHead, GrowingText, RecordButton, StarPicker, TagChips, TitleInput } from '../components/ui';
 
-const bitEdit: React.FC = () => {
-  const { id } = useParams<{ id: string }>();
-  const [bit, setBit] = useState(null);
-  const [title, setTitle] = useState('');
-  const [content, setContent] = useState('');
-  const [notes, setNotes] = useState('');
-  const [length, setLength] = useState(0);
-  const [rating, setRating] = useState(0);
-  const [archive, setArchive] = useState(false);
-  const [modified, setModified] = useState('');
-  const [created, setCreated] = useState('');
-  const [revision, setRevision] = useState(0)
-  const [infoModal, setInfoModal] = useState(false);
-  const history = useHistory();
+const STARTER_TAGS = ['clean', 'crowd work', 'new'];
 
-  const titleRef = useRef<HTMLTextAreaElement>(null);
-  const contentRef = useRef<HTMLTextAreaElement>(null);
-  const notesRef = useRef<HTMLTextAreaElement>(null);
+const BitEdit: React.FC = () => {
+  const { id, item: bit, change, saveError, data } = useItem('bits');
+  const [addingTag, setAddingTag] = useState(false);
+  const voiceNotes = useRecordings()?.filter(({ bitID }) => bitID === id) ?? [];
+  const recorder = useRecorder();
+  useScreenOn(recorder.since !== null);
 
-  useEffect(() => {
-  }, [bit]);
-
-  useEffect(() => {
-    const fetchBit = async () => {
-      const fetchedBits = await DatabaseService.getBits();
-      const fetchedBit = fetchedBits.find(bit => bit.id === Number(id));
-      if (fetchedBit) {
-        setBit(fetchedBit);
-        setTitle(fetchedBit.title);
-        setContent(fetchedBit.content); 
-        setNotes(fetchedBit.notes);     
-        setLength(fetchedBit.length);   
-        setRating(fetchedBit.rating);   
-        setArchive(fetchedBit.archive); 
-        setCreated(fetchedBit.created);
-        setModified(fetchedBit.modified);
-        setRevision(fetchedBit.revision);
-      }
-    };
-    fetchBit(); 
-  }, [id]);
-
-  useEffect(() => {
-    if (titleRef.current) {
-      titleRef.current.rows = calculateRowsBasedOnContentLength(titleRef, 1); 
-    }
-    if (contentRef.current) {
-      contentRef.current.rows = calculateRowsBasedOnContentLength(contentRef, 4);
-    }
-    if (notesRef.current) {
-      notesRef.current.rows = calculateRowsBasedOnContentLength(notesRef, 1); 
-    }
-  }, [title, content, notes]); 
-
-  const updateBit = async () => {
-    if (bit) {
-      const updatedBit = {
-        ...bit,
-        title,
-        content,
-        notes,
-        length,
-        rating,
-        archive,
-      };
-        await DatabaseService.editBit(updatedBit);
-    }
+  const outings = data ? outingsOf(id, data) : [];
+  const knownTags = allTags(data?.bits ?? []);
+  const tags = bit?.tags ?? [];
+  const tagChoices = readTags([...tags, ...(knownTags.length ? knownTags : STARTER_TAGS)]);
+  const addTag = (tag: string) => {
+    // Reuse the spelling already in use, so "Clean" and "clean" stay one tag.
+    const known = tagChoices.find(other => other.toLowerCase() === readTags(tag)[0]?.toLowerCase());
+    change({ tags: readTags([...tags, ...(known ? [known] : readTags(tag))]) });
   };
 
-  const renderRating = () => {
-    let stars: JSX.Element[] = [];
-    for (let i = 1; i <= 5; i++) {
-      stars.push(
-        <IonIcon
-          className='goldenStar'
-          key={i}
-          icon={i <= rating ? star : starOutline}
-          onClick={() => setRating(i)}
-        />
-      );
-    }
-    return stars;
-  };
-
-  const calculateCharsPerLine = (element) => {
-    if (!element) return 80; // Provide a default value
-  
-    const style = window.getComputedStyle(element);
-    const fontSize = parseFloat(style.fontSize);
-    const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
-    const availableWidth = element.offsetWidth - padding;
-    const charWidth = fontSize * 0.55; // Estimate the width of one character
-    const charsPerLine = Math.floor(availableWidth / charWidth);
-    return charsPerLine;
-  };
-  
-  // Then, use this function within calculateRowsBasedOnContentLength
-  const calculateRowsBasedOnContentLength = (textareaRef, minRows = 4) => {
-    if (textareaRef.current) {
-      const charsPerLine = calculateCharsPerLine(textareaRef.current);
-      const textLength = textareaRef.current.value.length;
-      const numberOfLines = Math.ceil(textLength / charsPerLine);
-      return Math.max(numberOfLines, minRows); // Add one extra row for padding
-    }
-    return minRows; // Default if the textarea isn't rendered yet
-  };
+  const minutes = Math.floor((bit?.length ?? 0) / 60);
+  const seconds = (bit?.length ?? 0) % 60;
+  const setLength = (min: number, sec: number) => change({ length: Math.max(0, Math.round(min * 60 + sec) || 0) });
 
   return (
     <IonPage>
-      <IonHeader>
-        <IonToolbar>
-          <IonTitle>Bit Edit</IonTitle>
-        </IonToolbar>
-      </IonHeader>
-      <IonContent fullscreen>
-      <div className='editWindow'>
-      {bit && (
-          <>
-            <div>
-              <div className='inputWrapper'>
-                <div className='customItem'>
-                <label className='inputLabel'>Title</label>
-                  <textarea
-                    ref={titleRef}
-                    aria-label='Title'
-                    className='inputTextarea'
-                    value={title !== null ? title : ''}
-                    onChange={e => setTitle(e.target.value)}
-                    style={{ resize: 'none' }} // Prevent manual resizing
-                    rows={titleRef.current ? calculateRowsBasedOnContentLength(titleRef, 1) : 1}
-                    />
-                </div>
-              </div>
-              <div className='inputWrapper'>
-                <div className='customItem'>
-                  <label className='inputLabel'>Content</label>
-                  <textarea
-                    ref={contentRef}
-                    aria-label='Content'
-                    className='inputTextarea'
-                    value={content !== null ? content : ''}
-                    onChange={e => setContent(e.target.value)}
-                    rows={contentRef.current ? calculateRowsBasedOnContentLength(contentRef, 4) : 4}
-                    />
-                </div>
-              </div>
-              <div className='inputWrapper'>
-                <div className='customItem'>
-                  <label className='inputLabel'>Notes</label>
-                  <textarea
-                    ref={notesRef}
-                    aria-label='Bit Notes'
-                    className='inputTextarea'
-                    value={notes !== null ? notes : ''}
-                    onChange={e => setNotes(e.target.value)}
-                    style={{ resize: 'none' }} // Prevent manual resizing
-                    rows={notesRef.current ? calculateRowsBasedOnContentLength(notesRef, 1) : 1}
-                  />
-                </div>
-              </div>
-              <div className='flexParent'>
-                <div className='inputWrapper halfWidth'>
-                  <div className='customItem'>
-                    <label className='inputLabel'>Length (seconds)</label>
-                    <input
-                      aria-label='Length'
-                      className='inputText'
-                      type='number'
-                      value={length}
-                      onChange={e => setLength(Number(e.target.value))}
-                    />
-                  </div>
-                </div>
-                <div className='inputWrapper halfWidth'>
-                  <div className='customItem'>
-                    <label className='inputLabel'>
-                      Rating
-                    </label>
-                    <div className='inputText'>{renderRating()}</div>
-                  </div>
-                </div>
-              </div>
-              <div className='buttonContainer'>
-                <IonButton shape='round' color='success' onClick={updateBit}>save</IonButton> {/* Save button */}
-                <IonButton shape='round' onClick={() => {
-                  setInfoModal(true);
-                }}>info</IonButton>
-                <IonButton shape='round' color='warning' className='hidden' onClick={() => history.push('/bitList')}>Close</IonButton>
-              </div>
-              <IonModal isOpen={infoModal} 
-                className=''>
-              <div className='inputWrapper'>
-                <div className='customItem'>
-                  <IonText>
-                  <h2>Bit Info</h2>
-                    <p className='infoTextModal'>Created: {created.toLocaleString()}</p>
-                    <p className='infoTextModal'>Modified: {modified.toLocaleString()}</p>
-                    <p className='infoTextModal'>Edits: {revision}</p>
-                  <h2>Archive?</h2>
-                    <p className='infoTextModal'>This is a toggle for the archive function. 
-                      This will remove the item from the main list but will not delete it. Archived
-                      items are always available by toggling the switch at the top of the respective
-                      list screen(s).
-                    </p>
-                    <IonSegment
-                      value={archive ? 'archived' : 'not-archived'}
-                      onIonChange={(e) => setArchive(e.detail.value === 'archived')}
-                    >
-                      <IonSegmentButton value='archived'>
-                        <IonLabel>Archived</IonLabel>
-                      </IonSegmentButton>
-                      <IonSegmentButton value='not-archived'>
-                        <IonLabel>Not Archived</IonLabel>
-                      </IonSegmentButton>
-                    </IonSegment>
-                  </IonText>
-                </div>
-              </div>
-              <IonButton shape='round' onClick={() => {
-                  setInfoModal(false);
-              }}>close</IonButton>
-            </IonModal>
+      <EditHead
+        noun='Bit'
+        item={bit}
+        backTo='/bitList'
+        saveError={saveError}
+        onArchive={archive => change({ archive })}
+        deleteWarning='It will also be removed from any setlists. This cannot be undone. Its voice notes stay under Recordings.'
+        onDelete={() => remove('bits', id)}
+      />
+      <IonContent>
+        {bit && (
+          <div className='page'>
+            <TitleInput value={bit.title} onChange={title => change({ title })} />
+            <label className='field'>
+              <span>The bit</span>
+              <GrowingText placeholder='Write it here' style={{ minHeight: '7.5em' }} value={bit.content} onChange={e => change({ content: e.target.value })} />
+            </label>
+            <label className='field'>
+              <span>Notes, shown in Play</span>
+              <GrowingText placeholder='Act-outs, tags, reminders' value={bit.notes} onChange={e => change({ notes: e.target.value })} />
+            </label>
+            <div className='field'>
+              <span>Voice notes</span>
+              <RecordButton recorder={recorder} about={{ title: titleOf(bit), bitID: id }}>Record a note</RecordButton>
+              <RecordingRows recordings={voiceNotes} />
             </div>
-          </>
+            <div className='pair'>
+              <div className='field' role='group' aria-label='Length'>
+                <span>Length</span>
+                <div className='lengthInputs'>
+                  <input type='number' inputMode='numeric' min='0' aria-label='Minutes' value={String(minutes)} onFocus={e => e.target.select()} onChange={e => setLength(Number(e.target.value), seconds)} />
+                  min
+                  <input type='number' inputMode='numeric' min='0' aria-label='Seconds' value={String(seconds)} onFocus={e => e.target.select()} onChange={e => setLength(minutes, Number(e.target.value))} />
+                  sec
+                </div>
+              </div>
+              <div className='field'>
+                <span>Rating</span>
+                <StarPicker rating={bit.rating} onChange={rating => change({ rating })} />
+              </div>
+            </div>
+            <div className='field' role='group' aria-label='Tags'>
+              <span>Tags</span>
+              <div className='chips'>
+                <TagChips tags={tagChoices} picked={tags} onChange={picked => change({ tags: picked })} />
+                <button onClick={() => setAddingTag(true)}><IonIcon icon={add} aria-hidden='true' />Tag</button>
+              </div>
+            </div>
+            <div className='field'>
+              <span>Where you've done it</span>
+              {outings.length === 0 && <p className='empty'>Nowhere yet. Past shows with this bit in their setlist appear here.</p>}
+              <ul className='outings'>
+                {outings.map(outing => (
+                  <li key={outing.key}>
+                    <span className='outingDate'>{shortDate(outing.date)}</span>
+                    <span>{outing.practice ? 'Practice' : [outing.title, outing.venue].filter(Boolean).join(', ')}</span>
+                    {outing.seconds !== null && <span className='time'>{clock(outing.seconds)}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
         )}
-        </div>
       </IonContent>
+      <AskText isOpen={addingTag} header='New tag' placeholder='political' onClose={() => setAddingTag(false)} onSubmit={addTag} />
     </IonPage>
   );
 };
 
-export default bitEdit;
+export default BitEdit;

@@ -1,7 +1,5 @@
 {
   "name": "punnote",
-  "integrations": {
-    "capacitor": {}
-  },
+  "integrations": {},
   "type": "react-vite"
 }

@@ -1,315 +1,168 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
+import { IonContent, IonIcon, IonModal, IonPage, IonReorder, IonReorderGroup, ItemReorderEventDetail } from '@ionic/react';
+import { add, close, reorderTwoOutline } from 'ionicons/icons';
+import { useHistory } from 'react-router-dom';
+import { addSetlistItem, copySetlist, orderSetlistItems, remove, removeSetlistItem } from './database';
+import { entriesOf, SetEntry } from './setlists';
+import { useItem } from './useStored';
 import {
-        IonContent, IonHeader, useIonToast, useIonViewWillEnter,
-        IonPage, IonModal, IonTitle, IonToolbar, IonList,
-        IonReorderGroup, IonReorder, ItemReorderEventDetail,
-        IonItem, IonInput, IonButton, IonIcon } from '@ionic/react';
-import { closeCircle } from 'ionicons/icons';
-import './setlistEdit.css';
-import './standard.css';
-import { useParams, useHistory } from 'react-router-dom';
-import DatabaseService, { Setlist } from './DatabaseService';
-import { SetlistItem, Bit } from './DatabaseService';
+  AskText, EditHead, Length, Menu, PlayButton, Row, SearchBox, TagFilter, TimeBar, TITLE_SORTS, TitleInput
+} from '../components/ui';
+import { lastAt, outingsOf } from './history';
+import { allTags, hasTags } from './tags';
+import { clock, plural, readDate, shortDate, sum, titleOf } from '../format';
 
 const SetlistEdit: React.FC = () => {
-  const { id } = useParams<{ id: string }>();
+  const { id, item: setlist, change, saveError, data, reload } = useItem('setlists');
   const history = useHistory();
-  const [setlistItems, setSetlistItems] = useState<SetlistItem[]>([]);
-  const [inputValue, setInputValue] = useState<string>('');
-  const [bits, setBits] = useState<Bit[]>([]);
-  const [showBitList, setShowBitList] = useState(false);
-  const [title, setTitle] = useState('');
-  const [goalLength, setGoalLength] = useState(0)
-  const [setlist, setSetlist] = useState<Setlist | null>(null);
-  const [presentToast] = useIonToast();
-  const [searchQuery, setSearchQuery] = useState('');
+  const [adding, setAdding] = useState<'bit' | 'reminder' | null>(null);
+  const [tags, setTags] = useState<string[]>([]);
+  const [search, setSearch] = useState('');
+  const [picked, setPicked] = useState<SetEntry | null>(null);
 
-  useEffect(() => {
-    fetchBits();
-    fetchSetlistItems();
-    fetchSetlist();
-  }, [id]);
-
-  useIonViewWillEnter(() => {
-    fetchBits();
-    fetchSetlistItems();
-    fetchSetlist();
-  }, [bits]);
-
-  const fetchBits = async () => {
-    const fetchedBits = await DatabaseService.getBits();
-    setBits(fetchedBits);
-  };
-
-  const fetchSetlistItems = async () => {
-    const allSetlistItems = await DatabaseService.getSetlistItems();
-    const filteredItems = allSetlistItems.filter(item => item.setlistID === Number(id));
-    const sortedFilteredItems = filteredItems.sort((a, b) => a.order - b.order);
-    setSetlistItems(sortedFilteredItems);
-  };
-
-  const fetchSetlist = async () => {
-    const fetchedSetlist = await DatabaseService.getSetlist(Number(id));
-    setSetlist(fetchedSetlist);
-    setTitle(fetchedSetlist?.title || '');
-    setGoalLength(fetchedSetlist?.goalLength || 0); 
-  };
+  const entries = data ? entriesOf(id, data) : [];
 
   const handleReorder = async (event: CustomEvent<ItemReorderEventDetail>) => {
-    const items = setlistItems.slice();
-    const from = event.detail.from;
-    const to = event.detail.to;
-    items.splice(to, 0, items.splice(from, 1)[0]);
-    const sortedItems = items.map((item, index) => ({ ...item, order: index + 1 }));
-    setSetlistItems(sortedItems);
-    event.detail.complete();
-    await new Promise(resolve => setTimeout(resolve, 0));
-    for (let item of sortedItems) {
-      await DatabaseService.updateSetlistItemOrder(item.id, item.order);
-    }
+    const ids = entries.map(entry => entry.id);
+    ids.splice(event.detail.to, 0, ...ids.splice(event.detail.from, 1));
+    event.detail.complete(false); // React puts the rows in their new places
+    await orderSetlistItems(ids);
+    await reload();
   };
 
-  const handleBitSelection = async (bit: Bit) => {
-    await addBitToSetlist(bit);
-    setShowBitList(false);
+  const addEntry = async (content: { bitID: number } | { plaintext: string }) => {
+    await addSetlistItem(id, content);
+    await reload();
   };
 
-  const addBitToSetlist = async (bit: Bit) => {
-    const maxOrder = setlistItems.reduce((max, item) => Math.max(max, item.order), 0);
-    const newItem: SetlistItem = {
-      order: maxOrder + 1,
-      bitID: bit.id,
-      setlistID: Number(id),
-      isPlaintext: false,
-      id: 0,
-      plaintext: ''
-    };
-    await DatabaseService.addSetlistItem(newItem);
-    fetchSetlistItems();
+  const removeEntry = async (entry: SetEntry) => {
+    await removeSetlistItem(entry.id);
+    await reload();
   };
 
-  const addPlaintextItem = async () => {
-    if (inputValue.trim().length === 0) {
-      presentToast({
-        message: 'Please enter at least one letter or number.',
-        duration: 2000,
-        color: 'danger'
-      });
-      return;
-    }
-    const maxOrder = setlistItems.reduce((max, item) => Math.max(max, item.order), 0);
-    const newItem: SetlistItem = {
-      order: maxOrder + 1,
-      plaintext: inputValue,
-      setlistID: Number(id),
-      isPlaintext: true,
-      length: 0,
-      archive: false,
-    };
-    await DatabaseService.addSetlistItem(newItem);
-    setInputValue('');
-    fetchSetlistItems();
+  // Rooms this set is headed for, so bits they have already heard can be pointed out.
+  const today = new Date().setHours(0, 0, 0, 0);
+  const venues = (data?.shows ?? [])
+    .filter(show => show.setlistID === id && (readDate(show.showdate)?.getTime() ?? 0) >= today)
+    .map(show => show.venue);
+  const heardBefore = (bitID: number) => {
+    const last = data && lastAt(venues, outingsOf(bitID, data, new Date(today)));
+    return last && <span className='heard'>Done at {last.venue.trim()}, {shortDate(last.date)}</span>;
   };
 
-  const removeSetlistItem = async (itemId: number) => {
-    await DatabaseService.removeSetlistItem(itemId);
-    const updatedSetlistItems = setlistItems.filter(item => item.id !== itemId);
-    // Renumber the remaining items
-    for (let i = 0; i < updatedSetlistItems.length; i++) {
-      updatedSetlistItems[i].order = i + 1;
-      await DatabaseService.updateSetlistItemOrder(updatedSetlistItems[i].id, i + 1);
-    }
-    setSetlistItems(updatedSetlistItems);
-  };
+  const lengths = entries.map(entry => entry.length);
+  const total = sum(lengths);
+  const goal = (setlist?.goalLength ?? 0) * 60;
 
-  const totalLength = setlistItems.reduce((total, item) => {
-    const correspondingBit = bits.find(bit => bit.id === item.bitID);
-    return total + (Number(correspondingBit?.length) || 0);
-  }, 0);
+  const available = (data?.bits ?? [])
+    .filter(bit => !bit.archive && !entries.some(entry => entry.bitID === bit.id))
+    .sort(TITLE_SORTS.az.compare);
+  const found = available.filter(bit => hasTags(bit, tags) && bit.title.toLowerCase().includes(search.trim().toLowerCase()));
 
-  function formatTime(seconds: number): string {
-    const minutes = Math.floor(seconds / 60);
-    const remainingSeconds = seconds % 60;
-    return `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`;
-  }
-
-  const goToSetlistPlay = () => {
-    history.push(`/SetlistPlay/${id}`);
-  };
-
-  const updateSetlist = async () => {
-    if (setlist) {
-      const updatedSetlist = {
-        ...setlist,
-        title,
-        goalLength
-      };
-      await DatabaseService.editSetlist(updatedSetlist);
-      setSetlist(updatedSetlist); // Update the state
-    }
-  };
+  let number = 0;
 
   return (
     <IonPage>
-      <IonHeader>
-        <IonToolbar>
-          <IonTitle>{setlist?.title || 'Setlist Edit' } </IonTitle>
-        </IonToolbar>
-      </IonHeader>
-      <IonContent fullscreen>
-        <div>
-        <div className='editWindow'>
-          <div className='inputRow'>
-            <div className='inputWrapper'>
-              <div className='customItem'>
-                <label className='inputLabel'>Title</label>
-                <input
-                  aria-label='Title'
-                  className='inputText inputTextListing'
-                  type='text'
-                  value={title !== null ? title : ''}
-                  onChange={e => setTitle(e.target.value)}
-                />
-              </div>
+      <EditHead
+        noun='Setlist'
+        item={setlist}
+        backTo='/setlistList'
+        saveError={saveError}
+        options={[{ text: 'Make a copy', onPick: async () => history.push(`/setlistEdit/${await copySetlist(id)}`) }]}
+        deleteWarning='The bits in it are kept. This cannot be undone.'
+        onDelete={() => remove('setlists', id)}
+      />
+      <IonContent>
+        {setlist && (
+          <div className='page'>
+            <TitleInput value={setlist.title} onChange={title => change({ title })} />
+            <div className='setTotal'>
+              <strong>{clock(total)}</strong>
+              <label>
+                of <input type='number' inputMode='numeric' min='0' aria-label='Goal in minutes' placeholder='0' value={setlist.goalLength || ''} onFocus={e => e.target.select()} onChange={e => change({ goalLength: Math.max(0, Number(e.target.value)) })} /> min
+              </label>
+              {goal > 0 && (
+                <span className={`left ${total > goal ? 'over' : ''}`}>
+                  {total > goal ? `${clock(total - goal)} over` : total === goal ? 'Full' : `${clock(goal - total)} to fill`}
+                </span>
+              )}
             </div>
-          </div>
-          <div className='flexParent'>
-            <div className='inputWrapper halfWidth'>
-              <div className='customItem'>
-                <label className='inputLabel'>Goal Length (Min)</label>
-                  <input
-                    aria-label='Goal Length (Min)'
-                    className='inputTextRight'
-                    type='number'
-                    value={goalLength}
-                    onChange={e => setGoalLength(e.target.value)}
-                  />
-              </div>
+            <TimeBar lengths={lengths} goal={goal} />
+
+            {entries.length > 0 ? (
+              <IonReorderGroup disabled={false} onIonItemReorder={handleReorder} className='setItems'>
+                {entries.map(entry => (
+                  <div className='setItem' key={entry.id}>
+                    <button onClick={() => setPicked(entry)}>
+                      <span className='num'>{entry.isPlaintext ? '' : ++number}</span>
+                      <span className={entry.isPlaintext ? 'cue' : 'name'}>{entry.name}{entry.bit && heardBefore(entry.bit.id)}</span>
+                      {entry.bit && <Length seconds={entry.length} />}
+                    </button>
+                    <IonReorder><IonIcon icon={reorderTwoOutline} aria-label={`Move ${entry.name}`} /></IonReorder>
+                  </div>
+                ))}
+              </IonReorderGroup>
+            ) : <p className='empty'>Nothing in this set yet. Add bits, and reminders like “say hi to the host”.</p>}
+
+            <div className='pair setAdd'>
+              <button className='quiet' onClick={() => { setSearch(''); setTags([]); setAdding('bit'); }}>
+                <IonIcon icon={add} aria-hidden='true' />Bit
+              </button>
+              <button className='quiet' onClick={() => setAdding('reminder')}>
+                <IonIcon icon={add} aria-hidden='true' />Reminder
+              </button>
             </div>
-            <div className='inputWrapper halfWidth'>
-              <div className='customItem'>
-                <label className='inputLabel'>Bit Time Total</label>
-                  <input
-                    aria-label='Current Joke Time Sum'
-                    className='inputTextRight grayText'
-                    type='text'
-                    value={formatTime(totalLength)}
-                    disabled={true}
-                    color='warning'
-                  />
-              </div>
-            </div>
+            <PlayButton disabled={entries.length === 0} onClick={() => history.push(`/setlistPlay/${id}`)} />
           </div>
-          <IonList>
-          <IonReorderGroup disabled={false} onIonItemReorder={handleReorder}>
-            {setlistItems.map((item) => {
-              if (item.isPlaintext) {
-                return (
-                  <IonItem key={item.id} className='setlistTextItem'>
-                    <IonButton onClick={() => removeSetlistItem(item.id)} color='danger' className='removeButton' shape='round'>
-                      <IonIcon icon={closeCircle} />
-                    </IonButton>
-                    [ {item.plaintext} ]
-                    <IonReorder slot='end' />
-                  </IonItem>
-                );
-              }
-              const correspondingBit = bits.find(bit => bit.id === item.bitID);
-              return (
-                <IonItem key={item.id}>
-                  <IonButton onClick={() => removeSetlistItem(item.id)} color='danger' className='removeButton' shape='round'>
-                    <IonIcon icon={closeCircle} />
-                  </IonButton>
-                  {correspondingBit?.title || 'No title found'} ({isNaN(correspondingBit?.length) ? 'N/A' : formatTime(correspondingBit?.length)})
-                  <IonReorder slot='end' />
-                </IonItem>
-              );
-            })}
-          </IonReorderGroup>
-          </IonList>
-          <div className='inputRow'>
-            <div className='inputWrapper'>
-              <div className='customItem inlineTextInput'>
-                <label className='inputLabel'>Freeform Text</label>
-                <input
-                  aria-label='Freeform Text'
-                  className='inputText inputTextListing'
-                  placeholder='Insert freeform text'
-                  value={inputValue}
-                  onChange={e => setInputValue(e.target.value)}
-                />
-            </div>
-          </div>
-          <IonButton
-            className='addButton inlineTextInput'
-            onClick={addPlaintextItem}
-          >
-            add
-          </IonButton>
-          </div>
-          <IonList>
-          <IonModal isOpen={showBitList} onDidDismiss={() => setShowBitList(false)} className='addBitListModal'>
-            <IonList class='modal-content'>
-              <IonItem lines="full">
-                <h4>Add Bit</h4>
-              </IonItem>
-              {
-                bits
-                  .filter(bit => 
-                    bit.title.toLowerCase().includes(searchQuery.toLowerCase()) && 
-                    !setlistItems.some(item => item.bitID === bit.id) && 
-                    bit.archive !== true
-                  )
-                  .sort((a, b) => a.title.localeCompare(b.title))
-                  .map((bit) => (
-                    <IonItem key={bit.id} onClick={() => handleBitSelection(bit)}>
-                      {bit.title}
-                    </IonItem>
-                  ))
-              }
-            </IonList>
-              <IonItem className='closeBitListButton'>
-                <input
-                  type="text"
-                  placeholder="Search bits..."
-                  className="native-input sc-ion-input-md inputText inputTextBigSearch"
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                />
-              </IonItem>
-            <IonButton className='closeBitListButton' onClick={() => setShowBitList(false)}>Close Bit List</IonButton>
-          </IonModal>
-          </IonList>
-        </div>
-        <div className='buttonContainer'>
-          <IonButton
-            shape='round'
-            onClick={updateSetlist}
-            slot='start'
-          >
-            save
-          </IonButton>
-          <IonButton 
-            shape='round' 
-            className='playButton' 
-            color={'tertiary'}
-            onClick={goToSetlistPlay}
-          >
-            play
-          </IonButton>
-          <IonButton 
-            shape='round' 
-            className='newButton' 
-            color={bits.every(bit => setlistItems.some(item => item.bitID === bit.id)) ? 'danger' : 'primary'} 
-            disabled={bits.every(bit => setlistItems.some(item => item.bitID === bit.id))}
-            onClick={() => setShowBitList(!showBitList)}
-          >
-            add joke
-          </IonButton>
-        </div>
-          <p className='ion-text-center'>(List changes are automatically saved.)</p>
-      </div>
+        )}
       </IonContent>
+
+      <IonModal isOpen={adding === 'bit'} onDidDismiss={() => setAdding(open => open === 'bit' ? null : open)}>
+        <div className='sheet'>
+          <div className='head'>
+            <h1>Add a bit</h1>
+            <button className='iconButton' aria-label='Close' onClick={() => setAdding(null)}><IonIcon icon={close} aria-hidden='true' /></button>
+          </div>
+          <div className='tools'>
+            <SearchBox value={search} onChange={setSearch} placeholder={`Search ${plural(available.length, 'bit')}`} />
+          </div>
+          <TagFilter tags={allTags(available)} picked={tags} onChange={setTags} />
+          <ul className='rows'>
+            {found.map(bit => (
+              <Row
+                key={bit.id}
+                name={<>{titleOf(bit)}{heardBefore(bit.id)}</>}
+                time={bit.length > 0 && <Length seconds={bit.length} />}
+                onClick={() => {
+                  setAdding(null);
+                  addEntry({ bitID: bit.id });
+                }}
+              />
+            ))}
+            {found.length === 0 && (
+              <p className='empty'>{available.length > 0 ? 'Nothing matches that.' : 'Every bit you have is already in this set.'}</p>
+            )}
+          </ul>
+        </div>
+      </IonModal>
+
+      <AskText
+        isOpen={adding === 'reminder'}
+        header='New reminder'
+        placeholder='Say hi to the host'
+        onClose={() => setAdding(null)}
+        onSubmit={plaintext => addEntry({ plaintext })}
+      />
+
+      <Menu
+        isOpen={picked !== null}
+        onClose={() => setPicked(null)}
+        header={picked?.name}
+        items={picked ? [
+          ...(picked.bit ? [{ text: 'Open this bit', onPick: () => history.push(`/bitEdit/${picked.bitID}`) }] : []),
+          { text: 'Remove from this set', danger: true, onPick: () => { removeEntry(picked); } },
+        ] : []}
+      />
     </IonPage>
   );
 };
