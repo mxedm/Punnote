@@ -1,20 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { IonIcon, IonPage, useIonViewWillEnter, useIonViewWillLeave } from '@ionic/react';
+import { IonIcon, IonPage, useIonViewWillEnter } from '@ionic/react';
 import { chevronBack, chevronForward, close, listOutline, pause, play } from 'ionicons/icons';
 import { useLocation, useParams } from 'react-router-dom';
 import { addPlays, getAll, Setlist, Show } from './database';
 import { entriesOf, SetEntry } from './setlists';
 import { readStored, store } from './storage';
 import { elapsed, moveTo, newRun, resume, Run, secondsOn, SKIPPED_UNDER, start, stop } from './run';
-import { TimeBar, useBack } from '../components/ui';
-import { clock, readDate } from '../format';
-
-/** Keeps the screen on until the returned function is called. Not every browser can; the set still plays. */
-const keepScreenOn = () => {
-  const lock = navigator.wakeLock?.request('screen');
-  lock?.catch(() => undefined);
-  return () => { lock?.then(held => held.release()).catch(() => undefined); };
-};
+import { useRecorder } from './recorder';
+import { useScreenOn } from './useScreenOn';
+import { RecordButton, TimeBar, useBack } from '../components/ui';
+import { clock, readDate, titleOf } from '../format';
 
 const HALF_DAY = 12 * 60 * 60 * 1000;
 
@@ -32,8 +27,9 @@ const SetlistPlay: React.FC = () => {
   const [showAll, setShowAll] = useState(false);
   const [finished, setFinished] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
-  const letSleep = useRef(() => {});
   const stageRef = useRef<HTMLDivElement>(null);
+  const recorder = useRecorder();
+  const recording = recorder.since !== null;
   const back = useBack(`/setlistEdit/${id}`);
 
   // Kept on the device as well, because phones close pages that sit behind a locked screen.
@@ -84,23 +80,7 @@ const SetlistPlay: React.FC = () => {
     return () => clearInterval(tick);
   }, [running]);
 
-  // The browser drops the lock whenever the app is hidden, so ask again on return.
-  useEffect(() => {
-    if (!running) return;
-    const hold = () => {
-      if (document.visibilityState !== 'visible') return;
-      letSleep.current();
-      letSleep.current = keepScreenOn();
-    };
-    hold();
-    document.addEventListener('visibilitychange', hold);
-    return () => {
-      document.removeEventListener('visibilitychange', hold);
-      letSleep.current();
-    };
-  }, [running]);
-
-  useIonViewWillLeave(() => letSleep.current());
+  useScreenOn(running || recording);
 
   useEffect(() => { stageRef.current?.scrollTo?.(0, 0); }, [run?.current, showAll, finished]);
 
@@ -112,6 +92,11 @@ const SetlistPlay: React.FC = () => {
   const seconds = run ? Math.floor(elapsed(run, now) / 1000) : 0;
   const fresh = !running && seconds === 0;
 
+  // Marks where each bit begins in the recording. Nothing has begun until the clock starts.
+  useEffect(() => {
+    if (recording && running && step) recorder.mark({ itemID: step.id, name: step.name });
+  }, [recorder.since, running, step?.id]);
+
   const jumpTo = (target: SetEntry) => { if (run) setRun(moveTo(run, target.id, Date.now())); };
 
   const pauseClock = () => { if (run) setRun(stop(run, Date.now())); };
@@ -120,6 +105,7 @@ const SetlistPlay: React.FC = () => {
     if (!run) return;
     const at = Date.now();
     setRun(stop(moveTo(run, run.current, at), at));
+    recorder.stop();
     setShowAll(false);
     setFinished(true);
   };
@@ -215,6 +201,7 @@ const SetlistPlay: React.FC = () => {
               <input type='checkbox' checked={updateLengths} onChange={e => setUpdateLengths(e.target.checked)} />
               Use these times as the bits' lengths
             </label>
+            {recorder.used && <p>Your recording is kept either way. Find it under Recordings.</p>}
             {saveFailed && <p role='alert'>The times could not be saved. They are still here, so you can try again.</p>}
           </main>
           <div className='controls two'>
@@ -238,6 +225,7 @@ const SetlistPlay: React.FC = () => {
           <button className='iconButton' aria-label='Leave Play' onClick={closePlay}><IonIcon icon={close} aria-hidden='true' /></button>
         </div>
         <TimeBar lengths={steps?.map(({ length }) => length) ?? []} goal={goal} elapsed={seconds} current={current} />
+        <RecordButton recorder={recorder} about={{ title: setlist ? titleOf(setlist) : '' }}>Record this set</RecordButton>
 
         <main className='stage' ref={stageRef}>
           {steps?.length === 0 && <p>This set is empty. Add some bits to it first.</p>}

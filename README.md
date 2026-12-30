@@ -20,3 +20,7 @@ To update, build again and replace the uploaded files. Punnote offers the new ve
 ### Your data
 
 Bits, setlists and shows are stored only in the browser on your device, never on the web host. They belong to the exact address you installed from, so a different address starts empty. Clearing the site's data in the browser deletes them. Make regular backups in Settings.
+
+### Recordings
+
+Punnote can record a set from Play, and voice notes on a bit. Recordings stay on the device too, but they are too big for the backup file. Open one under Recordings to save a copy. Keep Punnote open while recording: a phone may cut the microphone when it locks or another app is opened.

@@ -4,15 +4,21 @@ import { add } from 'ionicons/icons';
 import { remove } from './database';
 import { useItem } from './useStored';
 import { outingsOf } from './history';
+import { RecordingRows, useRecordings } from './recordingList';
+import { useRecorder } from './recorder';
+import { useScreenOn } from './useScreenOn';
 import { allTags, readTags } from './tags';
-import { clock, shortDate } from '../format';
-import { AskText, EditHead, GrowingText, StarPicker, TagChips, TitleInput } from '../components/ui';
+import { clock, shortDate, titleOf } from '../format';
+import { AskText, EditHead, GrowingText, RecordButton, StarPicker, TagChips, TitleInput } from '../components/ui';
 
 const STARTER_TAGS = ['clean', 'crowd work', 'new'];
 
 const BitEdit: React.FC = () => {
   const { id, item: bit, change, saveError, data } = useItem('bits');
   const [addingTag, setAddingTag] = useState(false);
+  const voiceNotes = useRecordings()?.filter(({ bitID }) => bitID === id) ?? [];
+  const recorder = useRecorder();
+  useScreenOn(recorder.since !== null);
 
   const outings = data ? outingsOf(id, data) : [];
   const knownTags = allTags(data?.bits ?? []);
@@ -36,7 +42,7 @@ const BitEdit: React.FC = () => {
         backTo='/bitList'
         saveError={saveError}
         onArchive={archive => change({ archive })}
-        deleteWarning='It will also be removed from any setlists. This cannot be undone.'
+        deleteWarning='It will also be removed from any setlists. This cannot be undone. Its voice notes stay under Recordings.'
         onDelete={() => remove('bits', id)}
       />
       <IonContent>
@@ -51,6 +57,11 @@ const BitEdit: React.FC = () => {
               <span>Notes, shown in Play</span>
               <GrowingText placeholder='Act-outs, tags, reminders' value={bit.notes} onChange={e => change({ notes: e.target.value })} />
             </label>
+            <div className='field'>
+              <span>Voice notes</span>
+              <RecordButton recorder={recorder} about={{ title: titleOf(bit), bitID: id }}>Record a note</RecordButton>
+              <RecordingRows recordings={voiceNotes} />
+            </div>
             <div className='pair'>
               <div className='field' role='group' aria-label='Length'>
                 <span>Length</span>
