@@ -1,7 +1,7 @@
 # punnote
 ## A Performer's Notebook--Resurrected? 
 
-* December, 2026 note: This application has moved from a mobile app to a web application. This is to simplify distribution and reduce reliance on walled gardens like the play and app store. *
+_December, 2026 note:_ This application has moved from a mobile app to a web application. This is to simplify distribution and reduce reliance on walled gardens like the play and app store.
 
 ### About
 
